@@ -171,6 +171,12 @@ def test_quick_buttons(server):
     assert downs(ev) == [29, 46, 29, 47, 1]  # Ctrl+C, Ctrl+V, Esc
 
 
+def test_hold_copy_paste_for_terminal(server):
+    # Konsole and other terminals use Ctrl+Shift+C / Ctrl+Shift+V.
+    ev, _ = scenario(server, "termquick")
+    assert downs(ev) == [29, 42, 46, 29, 42, 47]
+
+
 def test_esc_button(server):
     ev, _ = scenario(server, "esc")
     assert downs(ev) == [1]

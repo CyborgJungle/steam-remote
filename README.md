@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.
 |---|---|
 | ⌃ / ⌄ | open / close the keyboard |
 | ○ / ● | (keyboard open) simple / full keyboard |
-| Copy, Paste | Ctrl+C, Ctrl+V |
+| Copy, Paste | tap: Ctrl+C, Ctrl+V. **Hold**: Ctrl+Shift+C, Ctrl+Shift+V (for Konsole and other terminals) |
 | Esc | Escape |
 
 The **keyboard** looks like your phone's: letters, with **123** and **#+=** for numbers and
@@ -114,7 +114,8 @@ the app menu), Del and the arrow keys. A filled circle means the full keyboard i
 Works on iPhone and Android, in portrait and landscape. Turn the phone sideways for a wider
 keyboard, which shows the F-keys in one row.
 
-In Konsole, copy and paste are Ctrl+Shift+C / Ctrl+Shift+V: use the keyboard for those.
+In Konsole and other terminals, **hold** Copy or Paste until it flashes blue. A normal tap
+sends Ctrl+V, which a terminal shows as `^`.
 
 ## Troubleshooting
 

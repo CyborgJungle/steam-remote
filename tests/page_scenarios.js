@@ -48,6 +48,20 @@ const { chromium, devices } = require('playwright');
                fullNextToToggle: Math.abs(fullBox.x - (toggleBox.x + toggleBox.width)) < 12 };
   } else if (scenario === 'quick') {
     for (const id of ['copy', 'paste', 'esc']) await page.locator('#' + id).tap();
+  } else if (scenario === 'termquick') {
+    // Hold Copy, then Paste: the terminal versions. A held finger that slides off does nothing.
+    const center = async (id) => { const b = await page.locator('#' + id).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    for (const id of ['copy', 'paste']) {
+      await touch('touchStart', [await center(id)]);
+      await page.waitForTimeout(700);
+      await touch('touchEnd', []);
+    }
+    const [px, py] = await center('paste');
+    await touch('touchStart', [[px, py]]);
+    await touch('touchMove', [[px, py - 200]]);
+    await page.waitForTimeout(150);
+    await touch('touchEnd', []);
+    await page.waitForTimeout(100);
   } else if (scenario === 'layouts') {
     // Row sizes and narrowest key, in simple and in full mode.
     const measure = () => page.$$eval('#kbd .row', (rows) => rows.map((r) => {

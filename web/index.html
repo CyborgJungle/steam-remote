@@ -68,6 +68,7 @@
   /* the toolbar buttons always share the full width between them */
   #tools button { flex:1 1 0; min-width:0; height:40px; border:0; border-radius:12px; background:var(--key2);
     color:var(--fg); font:inherit; font-size:14px; padding:0; touch-action:manipulation; box-shadow:var(--shadow); }
+  #tools button.held { background:var(--accent); color:#fff; }
   #full { flex-grow:.8; display:flex; align-items:center; justify-content:center; }
   #full[hidden] { display:none; }
   #full svg { width:18px; height:18px; }
@@ -400,8 +401,35 @@ const QUICK = {
   paste: { t: "k", k: "V", m: ["CTRL"] },
   esc: { t: "k", k: "ESC" },
 };
+// Copy / Paste: tap = Ctrl+C / Ctrl+V. Hold = Ctrl+Shift+C / Ctrl+Shift+V, which
+// terminals such as Konsole use (there Ctrl+V would insert a literal "^").
+const HOLD_MS = 450;
 for (const [id, msg] of Object.entries(QUICK)) {
-  document.getElementById(id).addEventListener("pointerdown", (e) => { e.preventDefault(); send(msg); });
+  const btn = document.getElementById(id);
+  if (id === "esc") {
+    btn.addEventListener("pointerdown", (e) => { e.preventDefault(); send(msg); });
+    continue;
+  }
+  let timer = null;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    stop();
+    timer = setTimeout(() => {
+      timer = null;
+      send({ ...msg, m: ["CTRL", "SHIFT"] });
+      btn.classList.add("held");
+      setTimeout(() => btn.classList.remove("held"), 300);
+      if (navigator.vibrate) navigator.vibrate(15);
+    }, HOLD_MS);
+  });
+  btn.addEventListener("pointerup", (e) => {
+    if (!timer) return;                    // already sent as a hold, or cancelled
+    stop();
+    const r = btn.getBoundingClientRect(); // finger slid off the button: do nothing
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) send(msg);
+  });
+  btn.addEventListener("pointercancel", stop);
 }
 toggle.addEventListener("pointerdown", (e) => {
   e.preventDefault();
