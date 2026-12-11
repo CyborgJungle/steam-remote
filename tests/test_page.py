@@ -89,3 +89,12 @@ def test_typing(server):
 def test_diff_text(server):
     _, res = scenario(server, "diff")
     assert res == [{"back": 1, "add": "lo"}, {"back": 1, "add": "d"}, {"back": 1, "add": ""}]
+
+
+def test_installable_as_web_app(server):
+    _, res = scenario(server, "install")
+    assert res["errors"] == []          # Chrome: nothing blocks "Install app"
+    assert res["manifestErrors"] == []
+    assert res["standalone"] == "standalone"
+    # iPhone needs a PNG apple-touch-icon (SVG is ignored)
+    assert res["touchIcon"] == {"type": "image/png", "w": 180, "h": 180}

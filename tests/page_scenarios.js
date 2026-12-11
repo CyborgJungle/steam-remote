@@ -37,6 +37,21 @@ const { chromium, devices } = require('playwright');
     await page.keyboard.type('Hi');
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Enter');
+  } else if (scenario === 'install') {
+    const errs = await cdp.send('Page.getInstallabilityErrors');
+    const man = await cdp.send('Page.getAppManifest');
+    const touchIcon = await page.evaluate(() => document.querySelector('link[rel="apple-touch-icon"]').href);
+    const iconOk = await page.evaluate(async (u) => {
+      const r = await fetch(u); const b = await r.blob();
+      const img = await createImageBitmap(b);
+      return { type: b.type, w: img.width, h: img.height };
+    }, touchIcon);
+    result = {
+      errors: errs.installabilityErrors.map((e) => e.errorId),
+      manifestErrors: man.errors.map((e) => e.message),
+      touchIcon: iconOk,
+      standalone: JSON.parse(man.data).display,
+    };
   } else if (scenario === 'diff') {
     result = await page.evaluate(() => [diffText('helo', 'hello'), diffText('abc', 'abd'), diffText(' ', '')]);
   }

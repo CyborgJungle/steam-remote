@@ -38,6 +38,8 @@ async def start(tmp_path):
     (tmp_path / "index.html").write_text("<h1>pad</h1>")
     (tmp_path / "manifest.json").write_text("{}")
     (tmp_path / "icon.svg").write_text("<svg/>")
+    for name in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
+        (tmp_path / name).write_bytes(b"\x89PNG")
     FakeDev.created = []
     srv = sr.Server(TOKEN, tmp_path, device_factory=FakeDev)
     await srv.start("127.0.0.1", 0)
@@ -200,6 +202,9 @@ def test_static_files(tmp_path):
         assert b"text/html" in page
         icon = await http_get(srv.port, "/icon.svg")
         assert b"image/svg+xml" in icon
+        for name in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
+            png = await http_get(srv.port, "/" + name)
+            assert png.startswith(b"HTTP/1.1 200") and b"image/png" in png, name
         for bad in ("/../steam_remote.py", "/nope", "/test_server.py"):
             resp = await http_get(srv.port, bad)
             assert resp.startswith(b"HTTP/1.1 404"), bad

@@ -26,6 +26,17 @@ no app to install.
 
 It starts automatically every time the Steam Machine starts. No `sudo` needed.
 
+### Save it as an app on your phone
+
+- **iPhone (Safari):** open the link, tap **Share**, then **Add to Home Screen**. It opens
+  full screen like an app, with its own icon.
+- **Android (Chrome):** open the link, tap **⋮**, then **Add to Home screen** and choose
+  **Install**. If Chrome only offers a shortcut, or the app opens with an address bar,
+  that's because the link is plain `http`. To fix it:
+  1. In Chrome, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`
+  2. Turn it **Enabled** and type your link's address (e.g. `http://192.168.1.50:8765`) in the box.
+  3. Tap **Relaunch**, then open the link again and **Install**.
+
 ## Using it
 
 | Gesture | Does |
