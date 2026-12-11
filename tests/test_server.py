@@ -37,7 +37,6 @@ def run(coro):
 async def start(tmp_path):
     (tmp_path / "index.html").write_text("<h1>pad</h1><script>const VERSION=\"__VERSION__\"</script>")
     (tmp_path / "manifest.json").write_text("{}")
-    (tmp_path / "icon.svg").write_text("<svg/>")
     for name in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
         (tmp_path / name).write_bytes(b"\x89PNG")
     FakeDev.created = []
@@ -201,12 +200,10 @@ def test_static_files(tmp_path):
         page = await http_get(srv.port, "/?k=abc")
         assert page.startswith(b"HTTP/1.1 200") and b"<h1>pad</h1>" in page
         assert b"text/html" in page
-        icon = await http_get(srv.port, "/icon.svg")
-        assert b"image/svg+xml" in icon
         for name in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
             png = await http_get(srv.port, "/" + name)
             assert png.startswith(b"HTTP/1.1 200") and b"image/png" in png, name
-        for bad in ("/../steam_remote.py", "/nope", "/test_server.py"):
+        for bad in ("/../steam_remote.py", "/nope", "/test_server.py", "/icon.svg"):
             resp = await http_get(srv.port, bad)
             assert resp.startswith(b"HTTP/1.1 404"), bad
         srv.close()

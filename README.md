@@ -160,6 +160,8 @@ python3 -m pytest tests -q
 
 The browser tests need Node.js with Playwright and Chromium.
 
+The app icons are built from `tools/icon-source.png` with `python3 tools/make_icons.py` (needs Pillow).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

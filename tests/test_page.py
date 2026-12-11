@@ -108,6 +108,12 @@ def test_installable_as_web_app(server):
     assert res["touchIcon"] == {"type": "image/png", "w": 180, "h": 180}
 
 
+def test_app_is_named_steam_remote(server):
+    _, res = scenario(server, "install")
+    names = {res[k] for k in ("name", "shortName", "title", "appleTitle")}
+    assert names == {"Steam Remote"}
+
+
 def test_bar_layout(server):
     _, res = scenario(server, "bar")
     assert res == ["kb", "ESC", "ENTER", "BACKSPACE", "LEFT", "RIGHT", "fn", "SUPER"]

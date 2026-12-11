@@ -53,6 +53,10 @@ const { chromium, devices } = require('playwright');
       manifestErrors: man.errors.map((e) => e.message),
       touchIcon: iconOk,
       standalone: JSON.parse(man.data).display,
+      name: JSON.parse(man.data).name,
+      shortName: JSON.parse(man.data).short_name,
+      title: await page.title(),
+      appleTitle: await page.evaluate(() => document.querySelector('meta[name="apple-mobile-web-app-title"]').content),
     };
   } else if (scenario === 'bar') {
     result = await page.$$eval('#bar button', (bs) => bs.map((b) => b.dataset.key || b.id));
