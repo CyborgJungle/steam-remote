@@ -24,6 +24,15 @@ const { chromium, devices } = require('playwright');
     await touch('touchStart', [[150, 300]]);
     for (let i = 1; i <= 10; i++) { await touch('touchMove', [[150 + i * 5, 300 - i * 2]]); await frame(); }
     await touch('touchEnd', []);
+  } else if (scenario === 'slowmove' || scenario === 'fastmove') {
+    // Same 80 px finger path, slowly or as a quick swipe.
+    const steps = scenario === 'slowmove' ? 40 : 2;
+    await touch('touchStart', [[100, 300]]);
+    for (let i = 1; i <= steps; i++) {
+      await touch('touchMove', [[100 + i * 80 / steps, 300]]);
+      if (scenario === 'slowmove') await page.waitForTimeout(25); else await frame();
+    }
+    await touch('touchEnd', []);
   } else if (scenario === 'tap') {
     await page.touchscreen.tap(150, 300);
   } else if (scenario === 'twofinger') {

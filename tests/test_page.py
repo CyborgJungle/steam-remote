@@ -59,11 +59,22 @@ def downs(events):
     return [c for t, c, v in events if t == sr.EV_KEY and v == 1]
 
 
+def moved_x(events):
+    return sum(v for t, c, v in events if (t, c) == (sr.EV_REL, sr.REL_X))
+
+
+def test_pointer_speed_and_acceleration(server):
+    slow = moved_x(scenario(server, "slowmove")[0])
+    fast = moved_x(scenario(server, "fastmove")[0])
+    assert slow >= 80 * 1.9          # slow moves: a bit faster than before (1.6), still precise
+    assert fast >= slow * 1.4        # a quick swipe goes much further
+
+
 def test_drag_moves_pointer(server):
     ev, _ = scenario(server, "drag")
     dx = sum(v for t, c, v in ev if (t, c) == (sr.EV_REL, sr.REL_X))
     dy = sum(v for t, c, v in ev if (t, c) == (sr.EV_REL, sr.REL_Y))
-    assert dx >= 60 and dy <= -25  # 50 css px right, 20 up, x1.6
+    assert dx >= 60 and dy <= -25  # 50 css px right, 20 up, at least x2
     assert downs(ev) == []  # a drag is not a click
 
 
