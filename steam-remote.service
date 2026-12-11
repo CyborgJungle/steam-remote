@@ -1,0 +1,15 @@
+[Unit]
+Description=Steam Remote (phone touchpad + keyboard)
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/steam-remote/steam_remote.py --port @PORT@
+Restart=on-failure
+RestartSec=3
+# Stay out of the way of games: lowest-priority CPU and disk.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=64M
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=default.target
