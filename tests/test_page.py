@@ -36,14 +36,22 @@ def server():
     loop.call_soon_threadsafe(loop.stop)
 
 
-def scenario(server, name):
+def scenario(server, name, on_ready=None):
+    """Run a browser scenario. If on_ready is given, it runs when the page prints READY."""
     FakeDev.created = []
     url = f"http://127.0.0.1:{server.port}/?k={TOKEN}"
-    out = subprocess.run(["node", str(ROOT / "tests" / "page_scenarios.js"), url, name],
-                         capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
+    p = subprocess.Popen(["node", str(ROOT / "tests" / "page_scenarios.js"), url, name],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True)
+    if on_ready:
+        assert p.stdout.readline().strip() == "READY"
+        on_ready()
+        p.stdin.write("go\n")
+        p.stdin.flush()
+    out, err = p.communicate(timeout=60)
+    assert p.returncode == 0, err
     events = [e for d in FakeDev.created for e in d.ev]
-    return events, json.loads(out.stdout.strip().splitlines()[-1])
+    return events, json.loads(out.strip().splitlines()[-1])
 
 
 def downs(events):
@@ -114,3 +122,21 @@ def test_function_key_panel(server):
     ev, res = scenario(server, "fkeys")
     assert res == {"hiddenBefore": True, "hiddenAfter": True, "count": 12}
     assert downs(ev) == [63, 88]  # F5, F12
+
+
+def test_stale_page_reloads_itself(server):
+    original = server.version
+
+    def update_steam_machine():
+        server.version = "newer-page"
+
+    try:
+        _, res = scenario(server, "stale", on_ready=update_steam_machine)
+    finally:
+        server.version = original
+    assert res == {"loads": 2, "version": "newer-page"}
+
+
+def test_current_page_does_not_reload(server):
+    _, res = scenario(server, "fresh")
+    assert res == {"loads": 1, "version": server.version}

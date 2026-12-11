@@ -250,6 +250,16 @@ STATIC = {
 }
 
 
+def web_version(web_dir):
+    """Short hash of the phone page files: changes whenever they change."""
+    h = hashlib.sha1()
+    for name in sorted({f for f, _ in STATIC.values()}):
+        path = Path(web_dir) / name
+        if path.exists():
+            h.update(name.encode() + b"\0" + path.read_bytes())
+    return h.hexdigest()[:12]
+
+
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
@@ -273,6 +283,7 @@ class Server:
         self.token = token
         self.web_dir = Path(web_dir)
         self.device_factory = device_factory
+        self.version = web_version(self.web_dir)
         self.active = 0
         self.dev = None
         self.ctl = None
@@ -343,6 +354,8 @@ class Server:
             await self._respond(writer, 404, b"not found")
             return
         body = (self.web_dir / entry[0]).read_bytes()
+        if entry[0] == "index.html":
+            body = body.replace(b"__VERSION__", self.version.encode())
         await self._respond(writer, 200, body, entry[1], "Cache-Control: no-cache\r\n")
 
     async def _websocket(self, reader, writer, url, headers):
@@ -362,6 +375,8 @@ class Server:
                 "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                 f"Connection: Upgrade\r\nSec-WebSocket-Accept: {ws_accept(key)}\r\n\r\n"
                 .encode())
+            # Tell the phone which page version is current; an old page reloads itself.
+            writer.write(encode_frame(OP_TEXT, json.dumps({"v": self.version}).encode()))
             await writer.drain()
             while True:
                 op, payload = await read_frame(reader)

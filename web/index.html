@@ -74,6 +74,7 @@ const SENS = 1.6;          // pointer speed (desktop adds its own acceleration)
 const SCROLL = 3;          // hi-res wheel units per CSS px (120 = one notch)
 const TAP_MS = 250, TAP_PX = 8, DRAG_GAP_MS = 300;
 const SENTINEL = " ";      // keeps something to delete so Backspace always fires
+const VERSION = "__VERSION__"; // filled in by the server
 
 // ---- connection -----------------------------------------------------------
 const params = new URLSearchParams(location.search);
@@ -86,6 +87,14 @@ function connect() {
   if (document.hidden || (ws && ws.readyState <= 1)) return;
   ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(token)}`);
   ws.onopen = () => dot.classList.add("on");
+  ws.onmessage = (e) => {
+    // The Steam Machine has a newer page than this one: reload once to update.
+    const v = JSON.parse(e.data).v;
+    if (v && v !== VERSION && sessionStorage.getItem("reloadedFor") !== v) {
+      sessionStorage.setItem("reloadedFor", v);
+      location.reload();
+    }
+  };
   ws.onclose = () => {
     dot.classList.remove("on"); ws = null;
     if (!document.hidden) retry = setTimeout(connect, 1000);

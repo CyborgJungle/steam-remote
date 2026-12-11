@@ -8,6 +8,8 @@ const { chromium, devices } = require('playwright');
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => { console.error('PAGEERROR', e.message); process.exitCode = 3; });
+  let loads = 0;
+  page.on('load', () => { loads++; });
   await page.goto(url);
   await page.waitForSelector('#dot.on', { timeout: 5000 });
   const cdp = await ctx.newCDPSession(page);
@@ -65,6 +67,16 @@ const { chromium, devices } = require('playwright');
     result = { hiddenBefore, hiddenAfter, count };
   } else if (scenario === 'barkeys') {
     for (const k of ['ENTER', 'BACKSPACE', 'LEFT', 'RIGHT', 'SUPER']) await page.locator(`#bar [data-key="${k}"]`).tap();
+  } else if (scenario === 'stale' || scenario === 'fresh') {
+    if (scenario === 'stale') {
+      // Tell pytest we're loaded; it "updates" the Steam Machine, then we drop the connection.
+      console.log('READY');
+      await new Promise((r) => process.stdin.once('data', r));
+      await page.evaluate(() => ws.close());
+    }
+    await page.waitForTimeout(2000);
+    await page.waitForSelector('#dot.on');
+    result = { loads, version: await page.evaluate(() => VERSION) };
   } else if (scenario === 'diff') {
     result = await page.evaluate(() => [diffText('helo', 'hello'), diffText('abc', 'abd'), diffText(' ', '')]);
   }

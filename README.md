@@ -37,6 +37,11 @@ It starts automatically every time the Steam Machine starts. No `sudo` needed.
   2. Turn it **Enabled** and type your link's address (e.g. `http://192.168.1.50:8765`) in the box.
   3. Tap **Relaunch**, then open the link again and **Install**.
 
+### Updates
+
+The phone app updates itself. Whenever the Steam Machine has a newer version, the app
+reloads with it the next time it connects. Nothing to reinstall on the phone.
+
 ## Using it
 
 | Gesture | Does |

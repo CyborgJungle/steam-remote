@@ -35,7 +35,7 @@ def run(coro):
 
 
 async def start(tmp_path):
-    (tmp_path / "index.html").write_text("<h1>pad</h1>")
+    (tmp_path / "index.html").write_text("<h1>pad</h1><script>const VERSION=\"__VERSION__\"</script>")
     (tmp_path / "manifest.json").write_text("{}")
     (tmp_path / "icon.svg").write_text("<svg/>")
     for name in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
@@ -163,6 +163,7 @@ def test_close_frame_is_answered(tmp_path):
         ws = await WS.connect(srv.port)
         ws.send_raw(8, struct.pack(">H", 1000))
         data = await ws.closed_by_server()
+        data = data[2 + data[1]:]  # skip the version announcement
         assert data[0] == 0x88
         await wait_for(lambda: srv.active == 0)
         srv.close()
@@ -218,3 +219,27 @@ def test_load_or_create_token(tmp_path):
     assert len(t1) >= 32
     assert oct(f.stat().st_mode & 0o777) == "0o600"
     assert sr.load_or_create_token(f) == t1
+
+
+def test_page_carries_version_and_ws_announces_it(tmp_path):
+    async def go():
+        srv = await start(tmp_path)
+        assert len(srv.version) >= 8
+        page = await http_get(srv.port, "/")
+        assert b"__VERSION__" not in page
+        assert f'VERSION="{srv.version}"'.encode() in page
+        ws = await WS.connect(srv.port)
+        b1, b2 = await ws.r.readexactly(2)
+        assert b1 == 0x81  # FIN + text, unmasked from server
+        assert json.loads(await ws.r.readexactly(b2)) == {"v": srv.version}
+        srv.close()
+    run(go())
+
+
+def test_version_changes_when_web_files_change(tmp_path):
+    async def go():
+        a = (await start(tmp_path)).version
+        (tmp_path / "index.html").write_text("<h1>new</h1>")
+        b = sr.Server(TOKEN, tmp_path, device_factory=FakeDev).version
+        assert a != b
+    run(go())
