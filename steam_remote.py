@@ -87,6 +87,7 @@ KEYS = {
     "ESC": 1, "TAB": 15, "ENTER": 28, "BACKSPACE": 14, "SPACE": 57,
     "UP": 103, "DOWN": 108, "LEFT": 105, "RIGHT": 106, "SUPER": 125,
     "DELETE": 111, "HOME": 102, "END": 107,
+    **{f"F{i}": 58 + i for i in range(1, 11)}, "F11": 87, "F12": 88,
 }
 BUTTONS = {"l": BTN_LEFT, "r": BTN_RIGHT, "m": BTN_MIDDLE}
 MAX_DELTA = 2000

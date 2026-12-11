@@ -29,6 +29,11 @@
   #bar button { flex:1; min-width:0; height:46px; border:0; border-radius:12px; background:var(--key);
     color:var(--fg); font:inherit; font-size:17px; padding:0; touch-action:manipulation; }
   #bar button:active, #bar button.on { background:#2d333b; }
+  #fkeys { display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; padding:8px 8px 0; }
+  #fkeys[hidden] { display:none; }
+  #fkeys button { height:40px; border:0; border-radius:10px; background:var(--key); color:var(--fg);
+    font:inherit; font-size:14px; padding:0; touch-action:manipulation; }
+  #fkeys button:active { background:#2d333b; }
   #kbin { position:fixed; left:0; bottom:0; width:1px; height:1px; opacity:0; font-size:16px;
     border:0; padding:0; caret-color:transparent; }
   #msg { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
@@ -37,15 +42,29 @@
 </head>
 <body>
 <div id="pad"><div id="dot"></div><div id="hint">move · tap = click<br>2-finger tap = right click<br>2-finger drag = scroll<br>tap, then drag = select</div></div>
+<div id="fkeys" hidden>
+  <button data-key="F1">F1</button>
+  <button data-key="F2">F2</button>
+  <button data-key="F3">F3</button>
+  <button data-key="F4">F4</button>
+  <button data-key="F5">F5</button>
+  <button data-key="F6">F6</button>
+  <button data-key="F7">F7</button>
+  <button data-key="F8">F8</button>
+  <button data-key="F9">F9</button>
+  <button data-key="F10">F10</button>
+  <button data-key="F11">F11</button>
+  <button data-key="F12">F12</button>
+</div>
 <div id="bar">
   <button id="kb" aria-label="Keyboard">⌨</button>
   <button data-key="ESC">Esc</button>
-  <button data-key="TAB">⇥</button>
-  <button data-key="LEFT">←</button>
-  <button data-key="UP">↑</button>
-  <button data-key="DOWN">↓</button>
-  <button data-key="RIGHT">→</button>
-  <button data-key="SUPER" aria-label="Super">❖</button>
+  <button data-key="ENTER" aria-label="Enter">⏎</button>
+  <button data-key="BACKSPACE" aria-label="Backspace">⌫</button>
+  <button data-key="LEFT" aria-label="Left">←</button>
+  <button data-key="RIGHT" aria-label="Right">→</button>
+  <button id="fn" aria-label="Function keys">Fn</button>
+  <button data-key="SUPER" aria-label="Menu">❖</button>
 </div>
 <input id="kbin" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter">
 <div id="msg">Open the link printed by install.sh on your Steam Machine.</div>
@@ -160,12 +179,21 @@ pad.addEventListener("touchcancel", touchEnd, { passive: false });
 const bar = document.getElementById("bar");
 const kbin = document.getElementById("kbin");
 const kbBtn = document.getElementById("kb");
-for (const b of bar.querySelectorAll("[data-key]")) {
+const fnBtn = document.getElementById("fn");
+const fkeys = document.getElementById("fkeys");
+for (const b of document.querySelectorAll("[data-key]")) {
   b.addEventListener("pointerdown", (e) => { e.preventDefault(); send({ t: "k", k: b.dataset.key }); });
 }
-// Keep focus (and the phone keyboard) in the hidden input while pressing bar keys.
-bar.addEventListener("touchstart", (e) => { if (e.target !== kbBtn) e.preventDefault(); }, { passive: false });
-bar.addEventListener("mousedown", (e) => e.preventDefault());
+fnBtn.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  fkeys.hidden = !fkeys.hidden;
+  fnBtn.classList.toggle("on", !fkeys.hidden);
+});
+// Keep focus (and the phone keyboard) in the hidden input while pressing keys.
+for (const el of [bar, fkeys]) {
+  el.addEventListener("touchstart", (e) => { if (e.target !== kbBtn) e.preventDefault(); }, { passive: false });
+  el.addEventListener("mousedown", (e) => e.preventDefault());
+}
 
 kbBtn.addEventListener("click", () => {
   if (document.activeElement === kbin) kbin.blur(); else { resetInput(); kbin.focus(); }

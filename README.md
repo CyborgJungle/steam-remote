@@ -49,7 +49,7 @@ It starts automatically every time the Steam Machine starts. No `sudo` needed.
 | tap, then touch again and drag | click-and-drag / select |
 | ⌨ | open the phone keyboard |
 
-The bottom bar also has Esc, Tab, arrow keys and Super (the "Windows" key).
+The bottom bar has Esc, Enter, Backspace, ← →, **Fn** (shows F1–F12) and ❖ (opens the app menu).
 
 The green dot in the corner means you're connected.
 

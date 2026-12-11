@@ -98,3 +98,19 @@ def test_installable_as_web_app(server):
     assert res["standalone"] == "standalone"
     # iPhone needs a PNG apple-touch-icon (SVG is ignored)
     assert res["touchIcon"] == {"type": "image/png", "w": 180, "h": 180}
+
+
+def test_bar_layout(server):
+    _, res = scenario(server, "bar")
+    assert res == ["kb", "ESC", "ENTER", "BACKSPACE", "LEFT", "RIGHT", "fn", "SUPER"]
+
+
+def test_bar_keys_send(server):
+    ev, _ = scenario(server, "barkeys")
+    assert downs(ev) == [28, 14, 105, 106, 125]
+
+
+def test_function_key_panel(server):
+    ev, res = scenario(server, "fkeys")
+    assert res == {"hiddenBefore": True, "hiddenAfter": True, "count": 12}
+    assert downs(ev) == [63, 88]  # F5, F12

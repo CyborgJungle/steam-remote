@@ -70,6 +70,13 @@ def test_named_key():
     assert d.ev == [(sr.EV_KEY, 1, 1), "SYN", (sr.EV_KEY, 1, 0), "SYN"]
 
 
+@pytest.mark.parametrize("name,code", [("F1", 59), ("F10", 68), ("F11", 87), ("F12", 88)])
+def test_function_keys(name, code):
+    d, c = ctl()
+    c.handle({"t": "k", "k": name})
+    assert d.ev == [(sr.EV_KEY, code, 1), "SYN", (sr.EV_KEY, code, 0), "SYN"]
+
+
 def test_text_uppercase_uses_shift():
     d, c = ctl()
     c.handle({"t": "txt", "s": "A"})

@@ -52,6 +52,19 @@ const { chromium, devices } = require('playwright');
       touchIcon: iconOk,
       standalone: JSON.parse(man.data).display,
     };
+  } else if (scenario === 'bar') {
+    result = await page.$$eval('#bar button', (bs) => bs.map((b) => b.dataset.key || b.id));
+  } else if (scenario === 'fkeys') {
+    const hiddenBefore = await page.locator('[data-key="F5"]').isHidden();
+    await page.locator('#fn').tap();
+    await page.locator('[data-key="F5"]').tap();
+    await page.locator('[data-key="F12"]').tap();
+    const count = await page.locator('#fkeys button').count();
+    await page.locator('#fn').tap();
+    const hiddenAfter = await page.locator('[data-key="F5"]').isHidden();
+    result = { hiddenBefore, hiddenAfter, count };
+  } else if (scenario === 'barkeys') {
+    for (const k of ['ENTER', 'BACKSPACE', 'LEFT', 'RIGHT', 'SUPER']) await page.locator(`#bar [data-key="${k}"]`).tap();
   } else if (scenario === 'diff') {
     result = await page.evaluate(() => [diffText('helo', 'hello'), diffText('abc', 'abd'), diffText(' ', '')]);
   }
