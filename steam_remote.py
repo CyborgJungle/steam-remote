@@ -5,9 +5,20 @@ Python standard library only. Idle cost is zero: the process just sleeps in
 the event loop until a phone sends something. A virtual mouse+keyboard
 (/dev/uinput) exists only while at least one phone is connected.
 """
+import argparse
+import asyncio
+import base64
 import fcntl
+import hashlib
+import hmac
+import json
 import os
+import secrets
+import socket
 import struct
+import sys
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 # ---------------------------------------------------------------- uinput ---
 
@@ -186,3 +197,246 @@ class Controller:
         self.dev.syn()
         self.dev.emit(EV_KEY, code, 0)
         self.dev.syn()
+
+# ------------------------------------------------------------- websocket ---
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MAX_FRAME = 4096
+OP_TEXT, OP_CLOSE, OP_PING, OP_PONG = 1, 8, 9, 10
+
+
+def ws_accept(key):
+    return base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+
+
+async def read_frame(reader):
+    """Read one client frame. Returns (opcode, payload). Raises ValueError."""
+    b1, b2 = await reader.readexactly(2)
+    if not b1 & 0x80 or not b2 & 0x80:
+        raise ValueError("fragmented or unmasked frame")
+    n = b2 & 0x7F
+    if n == 126:
+        n = struct.unpack(">H", await reader.readexactly(2))[0]
+    elif n == 127:
+        n = struct.unpack(">Q", await reader.readexactly(8))[0]
+    if n > MAX_FRAME:
+        raise ValueError("frame too large")
+    mask = await reader.readexactly(4)
+    data = await reader.readexactly(n)
+    key = int.from_bytes((mask * (n // 4 + 1))[:n], "big")
+    return b1 & 0x0F, (int.from_bytes(data, "big") ^ key).to_bytes(n, "big")
+
+
+def encode_frame(opcode, payload=b""):
+    n = len(payload)
+    if n < 126:
+        head = bytes([0x80 | opcode, n])
+    else:
+        head = bytes([0x80 | opcode, 126]) + struct.pack(">H", n)
+    return head + payload
+
+
+# ---------------------------------------------------------------- server ---
+
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/manifest.json": ("manifest.json", "application/manifest+json"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+}
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def _tune_socket(sock):
+    """Low latency, and let the kernel (not Python timers) detect dead phones."""
+    if sock is None:
+        return
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 30)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+    except (OSError, AttributeError):
+        pass
+
+
+class Server:
+    def __init__(self, token, web_dir, device_factory=UInputDevice):
+        self.token = token
+        self.web_dir = Path(web_dir)
+        self.device_factory = device_factory
+        self.active = 0
+        self.dev = None
+        self.ctl = None
+        self.port = None
+        self._server = None
+
+    async def start(self, host, port):
+        self._server = await asyncio.start_server(self._client, host, port)
+        self.port = self._server.sockets[0].getsockname()[1]
+
+    def close(self):
+        if self._server:
+            self._server.close()
+        if self.dev:
+            self.dev.close()
+            self.dev = self.ctl = None
+
+    # -- device lifecycle: exists only while a phone is connected --
+    def _acquire(self):
+        if self.dev is None:
+            self.dev = self.device_factory()
+            self.ctl = Controller(self.dev)
+            log("phone connected: virtual input device created")
+        self.active += 1
+
+    def _release(self):
+        self.active -= 1
+        if self.active == 0 and self.dev is not None:
+            dev, self.dev, self.ctl = self.dev, None, None
+            dev.close()
+            log("last phone disconnected: virtual input device removed")
+
+    async def _client(self, reader, writer):
+        _tune_socket(writer.get_extra_info("socket"))
+        try:
+            head = await reader.readuntil(b"\r\n\r\n")
+            lines = head.decode("latin-1").split("\r\n")
+            method, target = lines[0].split(" ")[:2]
+            headers = {}
+            for line in lines[1:]:
+                k, _, v = line.partition(":")
+                headers[k.strip().lower()] = v.strip()
+            url = urlsplit(target)
+            if method != "GET":
+                await self._respond(writer, 405, b"")
+            elif url.path == "/ws":
+                await self._websocket(reader, writer, url, headers)
+            else:
+                await self._static(writer, url.path)
+        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError,
+                ConnectionError, ValueError, UnicodeError):
+            pass
+        finally:
+            writer.close()
+
+    async def _respond(self, writer, status, body, ctype="text/plain", extra=""):
+        reason = {200: "OK", 403: "Forbidden", 404: "Not Found",
+                  405: "Method Not Allowed", 503: "Service Unavailable"}[status]
+        writer.write(
+            f"HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\n"
+            f"Content-Length: {len(body)}\r\nConnection: close\r\n{extra}\r\n".encode()
+            + body)
+        await writer.drain()
+
+    async def _static(self, writer, path):
+        entry = STATIC.get(path)
+        if entry is None:
+            await self._respond(writer, 404, b"not found")
+            return
+        body = (self.web_dir / entry[0]).read_bytes()
+        await self._respond(writer, 200, body, entry[1], "Cache-Control: no-cache\r\n")
+
+    async def _websocket(self, reader, writer, url, headers):
+        token = parse_qs(url.query).get("k", [""])[0]
+        key = headers.get("sec-websocket-key", "")
+        if not key or not hmac.compare_digest(token.encode(), self.token.encode()):
+            await self._respond(writer, 403, b"forbidden")
+            return
+        try:
+            self._acquire()
+        except OSError as e:
+            log(f"cannot open /dev/uinput: {e}")
+            await self._respond(writer, 503, b"cannot open /dev/uinput")
+            return
+        try:
+            writer.write(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                f"Connection: Upgrade\r\nSec-WebSocket-Accept: {ws_accept(key)}\r\n\r\n"
+                .encode())
+            await writer.drain()
+            while True:
+                op, payload = await read_frame(reader)
+                if op == OP_TEXT:
+                    self.ctl.handle(json.loads(payload))
+                elif op == OP_PING:
+                    writer.write(encode_frame(OP_PONG, payload))
+                elif op == OP_CLOSE:
+                    writer.write(encode_frame(OP_CLOSE, payload[:2]))
+                    await writer.drain()
+                    break
+                elif op != OP_PONG:
+                    raise ValueError("unsupported opcode")
+        except (ValueError, OSError) as e:  # bad message or device error
+            if not isinstance(e, (ConnectionError, asyncio.IncompleteReadError)):
+                log(f"closing connection: {e}")
+        finally:
+            self._release()
+
+
+# ------------------------------------------------------------------ main ---
+
+DEFAULT_TOKEN_FILE = Path.home() / ".config" / "steam-remote" / "token"
+
+
+def load_or_create_token(path):
+    path = Path(path)
+    if path.exists():
+        return path.read_text().strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(24)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token + "\n")
+    return token
+
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))  # no packet is sent
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def urls(port, token):
+    return [f"http://{lan_ip()}:{port}/?k={token}",
+            f"http://{socket.gethostname()}.local:{port}/?k={token}"]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Phone touchpad + keyboard for this computer")
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--token-file", default=str(DEFAULT_TOKEN_FILE))
+    ap.add_argument("--print-url", action="store_true", help="print the phone link and exit")
+    args = ap.parse_args(argv)
+    token = load_or_create_token(args.token_file)
+    if args.print_url:
+        print("\n".join(urls(args.port, token)))
+        return
+
+    async def serve():
+        srv = Server(token, Path(__file__).resolve().parent / "web")
+        await srv.start(args.host, args.port)
+        log(f"steam-remote listening on port {srv.port}")
+        try:
+            await asyncio.Event().wait()  # sleep forever: no timers, no polling
+        finally:
+            srv.close()
+
+    try:
+        asyncio.run(serve())
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
