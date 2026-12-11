@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0b0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Remote">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Remote</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0d10; --pad:#12151a; --key:#1c2128; --fg:#c9d1d9; --dim:#5a6470; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font: 15px/1.3 system-ui, -apple-system, sans-serif; overflow:hidden;
+    overscroll-behavior:none; user-select:none; -webkit-user-select:none; }
+  body { display:flex; flex-direction:column; height:100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  #pad { flex:1; position:relative; margin:8px 8px 0; border-radius:18px; background:var(--pad);
+    touch-action:none; display:flex; align-items:center; justify-content:center; }
+  #hint { color:var(--dim); font-size:13px; text-align:center; line-height:1.8; pointer-events:none; }
+  #dot { position:absolute; top:12px; left:12px; width:8px; height:8px; border-radius:50%; background:#444; }
+  #dot.on { background:#3fb950; }
+  #bar { display:flex; gap:6px; padding:8px 8px calc(8px + env(safe-area-inset-bottom)); }
+  #bar button { flex:1; min-width:0; height:46px; border:0; border-radius:12px; background:var(--key);
+    color:var(--fg); font:inherit; font-size:17px; padding:0; touch-action:manipulation; }
+  #bar button:active, #bar button.on { background:#2d333b; }
+  #kbin { position:fixed; left:0; bottom:0; width:1px; height:1px; opacity:0; font-size:16px;
+    border:0; padding:0; caret-color:transparent; }
+  #msg { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    padding:32px; text-align:center; background:var(--bg); color:var(--fg); }
+</style>
+</head>
+<body>
+<div id="pad"><div id="dot"></div><div id="hint">move · tap = click<br>2-finger tap = right click<br>2-finger drag = scroll<br>tap, then drag = select</div></div>
+<div id="bar">
+  <button id="kb" aria-label="Keyboard">⌨</button>
+  <button data-key="ESC">Esc</button>
+  <button data-key="TAB">⇥</button>
+  <button data-key="LEFT">←</button>
+  <button data-key="UP">↑</button>
+  <button data-key="DOWN">↓</button>
+  <button data-key="RIGHT">→</button>
+  <button data-key="SUPER" aria-label="Super">❖</button>
+</div>
+<input id="kbin" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter">
+<div id="msg">Open the link printed by install.sh on your Steam Machine.</div>
+<script>
+"use strict";
+const SENS = 1.6;          // pointer speed (desktop adds its own acceleration)
+const SCROLL = 3;          // hi-res wheel units per CSS px (120 = one notch)
+const TAP_MS = 250, TAP_PX = 8, DRAG_GAP_MS = 300;
+const SENTINEL = " ";      // keeps something to delete so Backspace always fires
+
+// ---- connection -----------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const token = params.get("k") || localStorage.getItem("k");
+const dot = document.getElementById("dot");
+let ws = null, retry = null;
+
+function connect() {
+  clearTimeout(retry); retry = null;
+  if (document.hidden || (ws && ws.readyState <= 1)) return;
+  ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(token)}`);
+  ws.onopen = () => dot.classList.add("on");
+  ws.onclose = () => {
+    dot.classList.remove("on"); ws = null;
+    if (!document.hidden) retry = setTimeout(connect, 1000);
+  };
+}
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+
+if (!token) {
+  document.getElementById("msg").style.display = "flex";
+} else {
+  localStorage.setItem("k", token);
+  connect();
+  // Close while the phone screen is off / app hidden: the server then removes its device.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { clearTimeout(retry); if (ws) ws.close(); } else connect();
+  });
+}
+
+// ---- touchpad -------------------------------------------------------------
+const pad = document.getElementById("pad");
+const hint = document.getElementById("hint");
+let acc = { mx: 0, my: 0, sx: 0, sy: 0 }, frameQueued = false;
+let g = null;              // current gesture
+let lastTap = { t: 0, x: 0, y: 0 };
+
+function flush() {
+  frameQueued = false;
+  const mx = Math.trunc(acc.mx), my = Math.trunc(acc.my);
+  if (mx || my) { send({ t: "m", x: mx, y: my }); acc.mx -= mx; acc.my -= my; }
+  const sx = Math.trunc(acc.sx), sy = Math.trunc(acc.sy);
+  if (sx || sy) { send({ t: "s", x: sx, y: sy }); acc.sx -= sx; acc.sy -= sy; }
+}
+function queue() { if (!frameQueued) { frameQueued = true; requestAnimationFrame(flush); } }
+function centroid(touches) {
+  let x = 0, y = 0;
+  for (const t of touches) { x += t.clientX; y += t.clientY; }
+  return { x: x / touches.length, y: y / touches.length };
+}
+
+pad.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  hint.style.display = "none";
+  const c = centroid(e.touches);
+  if (!g) {
+    const now = performance.now();
+    const nearLast = now - lastTap.t < DRAG_GAP_MS && Math.hypot(c.x - lastTap.x, c.y - lastTap.y) < 40;
+    g = { t0: now, x0: c.x, y0: c.y, fingers: 0, moved: false, dragArmed: nearLast, dragging: false };
+  }
+  g.fingers = Math.max(g.fingers, e.touches.length);
+  g.last = c; g.count = e.touches.length;
+}, { passive: false });
+
+pad.addEventListener("touchmove", (e) => {
+  e.preventDefault();
+  if (!g) return;
+  const c = centroid(e.touches);
+  if (e.touches.length !== g.count) { g.last = c; g.count = e.touches.length; return; }
+  const dx = c.x - g.last.x, dy = c.y - g.last.y;
+  g.last = c;
+  if (!g.moved && Math.hypot(c.x - g.x0, c.y - g.y0) > TAP_PX) g.moved = true;
+  if (e.touches.length === 1) {
+    if (g.dragArmed && g.moved && !g.dragging && g.fingers === 1) {
+      g.dragging = true; send({ t: "b", b: "l", d: 1 });
+    }
+    acc.mx += dx * SENS; acc.my += dy * SENS;
+  } else {
+    acc.sy += dy * SCROLL;   // natural: fingers up -> content up
+    acc.sx += -dx * SCROLL;
+  }
+  queue();
+}, { passive: false });
+
+function touchEnd(e) {
+  e.preventDefault();
+  if (!g || e.touches.length) { if (g) { g.last = centroid(e.touches); g.count = e.touches.length; } return; }
+  flush();
+  const now = performance.now();
+  if (g.dragging) {
+    send({ t: "b", b: "l", d: 0 });
+  } else if (!g.moved && now - g.t0 < TAP_MS) {
+    if (g.fingers === 1) { send({ t: "c", b: "l" }); lastTap = { t: now, x: g.x0, y: g.y0 }; }
+    else if (g.fingers === 2) send({ t: "c", b: "r" });
+    else if (g.fingers === 3) send({ t: "c", b: "m" });
+  }
+  g = null;
+}
+pad.addEventListener("touchend", touchEnd, { passive: false });
+pad.addEventListener("touchcancel", touchEnd, { passive: false });
+
+// ---- keys bar -------------------------------------------------------------
+const bar = document.getElementById("bar");
+const kbin = document.getElementById("kbin");
+const kbBtn = document.getElementById("kb");
+for (const b of bar.querySelectorAll("[data-key]")) {
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); send({ t: "k", k: b.dataset.key }); });
+}
+// Keep focus (and the phone keyboard) in the hidden input while pressing bar keys.
+bar.addEventListener("touchstart", (e) => { if (e.target !== kbBtn) e.preventDefault(); }, { passive: false });
+bar.addEventListener("mousedown", (e) => e.preventDefault());
+
+kbBtn.addEventListener("click", () => {
+  if (document.activeElement === kbin) kbin.blur(); else { resetInput(); kbin.focus(); }
+});
+kbin.addEventListener("focus", () => kbBtn.classList.add("on"));
+kbin.addEventListener("blur", () => { kbBtn.classList.remove("on"); resetInput(); });
+
+// ---- typing: diff the hidden input so autocorrect / swipe typing work ------
+function diffText(prev, next) {
+  let i = 0;
+  while (i < prev.length && i < next.length && prev[i] === next[i]) i++;
+  return { back: prev.length - i, add: next.slice(i) };
+}
+let prevVal = SENTINEL, composing = false;
+function resetInput() { kbin.value = SENTINEL; prevVal = SENTINEL; }
+
+kbin.addEventListener("compositionstart", () => { composing = true; });
+kbin.addEventListener("compositionend", () => { composing = false; });
+kbin.addEventListener("input", () => {
+  const { back, add } = diffText(prevVal, kbin.value);
+  for (let i = 0; i < back; i++) send({ t: "k", k: "BACKSPACE" });
+  for (let i = 0; i < add.length; i += 200) send({ t: "txt", s: add.slice(i, i + 200) });
+  prevVal = kbin.value;
+  if (!composing && (kbin.value === "" || kbin.value.length > 64)) resetInput();
+});
+kbin.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); send({ t: "k", k: "ENTER" }); resetInput(); }
+});
+resetInput();
+</script>
+</body>
+</html>
