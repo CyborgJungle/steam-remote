@@ -1,0 +1,108 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import steam_remote as sr  # noqa: E402
+
+
+class FakeDev:
+    def __init__(self):
+        self.ev = []
+
+    def emit(self, t, c, v):
+        self.ev.append((t, c, v))
+
+    def syn(self):
+        self.ev.append("SYN")
+
+
+def ctl():
+    d = FakeDev()
+    return d, sr.Controller(d)
+
+
+def test_move():
+    d, c = ctl()
+    c.handle({"t": "m", "x": 3, "y": -4})
+    assert d.ev == [(sr.EV_REL, sr.REL_X, 3), (sr.EV_REL, sr.REL_Y, -4), "SYN"]
+
+
+def test_move_clamped():
+    d, c = ctl()
+    c.handle({"t": "m", "x": 99999, "y": 0})
+    assert d.ev == [(sr.EV_REL, sr.REL_X, 2000), "SYN"]
+
+
+def test_click():
+    d, c = ctl()
+    c.handle({"t": "c", "b": "r"})
+    assert d.ev == [(sr.EV_KEY, sr.BTN_RIGHT, 1), "SYN", (sr.EV_KEY, sr.BTN_RIGHT, 0), "SYN"]
+
+
+def test_button_hold():
+    d, c = ctl()
+    c.handle({"t": "b", "b": "l", "d": 1})
+    assert d.ev == [(sr.EV_KEY, sr.BTN_LEFT, 1), "SYN"]
+
+
+def test_scroll_accumulates_to_notch():
+    d, c = ctl()
+    c.handle({"t": "s", "x": 0, "y": 60})
+    assert d.ev == [(sr.EV_REL, sr.REL_WHEEL_HI_RES, 60), "SYN"]
+    d.ev.clear()
+    c.handle({"t": "s", "x": 0, "y": 60})
+    assert d.ev == [(sr.EV_REL, sr.REL_WHEEL_HI_RES, 60), (sr.EV_REL, sr.REL_WHEEL, 1), "SYN"]
+
+
+def test_scroll_down_and_horizontal():
+    d, c = ctl()
+    c.handle({"t": "s", "x": 240, "y": -120})
+    assert (sr.EV_REL, sr.REL_WHEEL, -1) in d.ev
+    assert (sr.EV_REL, sr.REL_HWHEEL, 2) in d.ev
+    assert (sr.EV_REL, sr.REL_HWHEEL_HI_RES, 240) in d.ev
+
+
+def test_named_key():
+    d, c = ctl()
+    c.handle({"t": "k", "k": "ESC"})
+    assert d.ev == [(sr.EV_KEY, 1, 1), "SYN", (sr.EV_KEY, 1, 0), "SYN"]
+
+
+def test_text_uppercase_uses_shift():
+    d, c = ctl()
+    c.handle({"t": "txt", "s": "A"})
+    keys = [e for e in d.ev if e != "SYN"]
+    assert keys == [(sr.EV_KEY, 42, 1), (sr.EV_KEY, 30, 1), (sr.EV_KEY, 30, 0), (sr.EV_KEY, 42, 0)]
+
+
+def test_text_symbols():
+    d, c = ctl()
+    c.handle({"t": "txt", "s": "a1 ?"})
+    down = [e[1] for e in d.ev if e != "SYN" and e[2] == 1]
+    assert down == [30, 2, 57, 42, 53]
+
+
+def test_text_ignores_unmappable():
+    d, c = ctl()
+    c.handle({"t": "txt", "s": "é😀a"})
+    down = [e[1] for e in d.ev if e != "SYN" and e[2] == 1]
+    assert down == [30]
+
+
+@pytest.mark.parametrize("msg", [
+    {"t": "zzz"},
+    {"t": "m", "x": "a", "y": 1},
+    {"t": "m", "x": True, "y": 1},
+    {"t": "c", "b": "q"},
+    {"t": "k", "k": "NOPE"},
+    {"t": "txt", "s": "x" * 257},
+    {"t": "txt", "s": 5},
+    [],
+])
+def test_bad_messages_raise(msg):
+    d, c = ctl()
+    with pytest.raises(ValueError):
+        c.handle(msg)
+    assert d.ev == []
