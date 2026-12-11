@@ -36,11 +36,12 @@ def server():
     loop.call_soon_threadsafe(loop.stop)
 
 
-def scenario(server, name, on_ready=None):
+def scenario(server, name, on_ready=None, device=None):
     """Run a browser scenario. If on_ready is given, it runs when the page prints READY."""
     FakeDev.created = []
     url = f"http://127.0.0.1:{server.port}/?k={TOKEN}"
-    p = subprocess.Popen(["node", str(ROOT / "tests" / "page_scenarios.js"), url, name],
+    args = ["node", str(ROOT / "tests" / "page_scenarios.js"), url, name] + ([device] if device else [])
+    p = subprocess.Popen(args,
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True)
     if on_ready:
@@ -162,7 +163,7 @@ def test_toolbar_buttons(server):
     assert res["kbdHidden"] is True
     assert res["open"] == ["toggle", "full", "copy", "paste", "esc"]
     assert res["fullNextToToggle"] is True
-    assert res["maxQuickWidth"] <= 72  # compact quick buttons
+    assert res["maxQuickWidth"] >= 60  # buttons fill the bar
 
 
 def test_quick_buttons(server):
@@ -224,3 +225,28 @@ def test_scroll_wheel_sits_a_bit_in_from_the_edge(server):
     assert 24 <= res["fromTop"] <= 80
     assert res["width"] >= 52              # wide enough to scroll comfortably
     assert "repeating" not in res["ridges"]  # a plain glowing area, no animated wheel
+
+
+
+PHONES = ["iPhone SE", "iPhone 13", "iPhone 15 Pro Max", "Pixel 7", "Galaxy S9+", "Galaxy S24",
+          "iPhone SE landscape", "iPhone 13 landscape", "Pixel 7 landscape"]
+
+
+@pytest.mark.parametrize("device", PHONES)
+def test_fits_screen(server, device):
+    _, res = scenario(server, "fit", device=device)
+    for state, r in res.items():
+        where = f"{device} / {state}: {r}"
+        assert not r["overflowX"] and not r["overflowY"], where
+        assert r["offscreen"] == 0, where
+        assert r["padH"] >= 90, where                       # touchpad stays usable
+        assert r["maxGap"] <= 8 and r["edgeL"] <= 4 and r["edgeR"] <= 4, where  # toolbar filled
+        assert r["wheelInside"], where
+        if state != "closed":
+            assert r["minKeyW"] >= 26 and r["minKeyH"] >= 28, where
+
+
+
+def test_minimal_markers_instead_of_glows(server):
+    _, res = scenario(server, "markers")
+    assert res == {"left": "L", "right": "R", "arrows": 2, "line": 1, "anyGlow": False}

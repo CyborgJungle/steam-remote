@@ -3,9 +3,9 @@
 const { chromium, devices } = require('playwright');
 
 (async () => {
-  const [url, scenario] = process.argv.slice(2);
+  const [url, scenario, deviceName = 'Pixel 7'] = process.argv.slice(2);
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const ctx = await browser.newContext({ ...devices[deviceName] });
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   page.on('pageerror', (e) => { console.error('PAGEERROR', e.message); process.exitCode = 3; });
@@ -95,6 +95,48 @@ const { chromium, devices } = require('playwright');
     for (const key of ['TAB', 'ALT', 'SUPER', 'DELETE', 'LEFT', 'UP', 'DOWN', 'RIGHT']) {
       await page.locator(`#kbd [data-key="${key}"]`).first().tap();
     }
+  } else if (scenario === 'fit') {
+    // Does everything fit this screen, in every keyboard state?
+    const check = () => page.evaluate(() => {
+      const r = (el) => el.getBoundingClientRect();
+      const vw = innerWidth, vh = innerHeight;
+      const visible = (b) => b.offsetParent !== null;
+      const dockBtns = [...document.querySelectorAll('#dock button')].filter(visible);
+      const offscreen = dockBtns.filter((b) => { const q = r(b); return q.left < -0.5 || q.top < -0.5 || q.right > vw + 0.5 || q.bottom > vh + 0.5; }).length;
+      const tools = [...document.querySelectorAll('#tools button')].filter(visible).map(r);
+      const bar = r(document.getElementById('tools'));
+      const gaps = tools.slice(1).map((q, i) => q.left - tools[i].right);
+      const keys = [...document.querySelectorAll('#kbd button')].filter(visible).map(r);
+      const pad = r(document.getElementById('pad')), wheel = r(document.getElementById('wheel'));
+      return {
+        overflowX: document.documentElement.scrollWidth > vw, overflowY: document.documentElement.scrollHeight > vh + 1,
+        offscreen, padH: Math.round(pad.height),
+        maxGap: Math.max(0, ...gaps), edgeL: tools[0].left - bar.left, edgeR: bar.right - tools[tools.length - 1].right,
+        minKeyW: keys.length ? Math.min(...keys.map((q) => q.width)) : null,
+        minKeyH: keys.length ? Math.min(...keys.map((q) => q.height)) : null,
+        wheelInside: wheel.top >= pad.top && wheel.right <= pad.right && wheel.bottom <= pad.bottom,
+      };
+    });
+    const closed = await check();
+    await page.locator('#toggle').tap(); await page.waitForTimeout(250);
+    const simple = await check();
+    await page.locator('#full').tap(); await page.waitForTimeout(250);
+    const full = await check();
+    result = { closed, simple, full };
+  } else if (scenario === 'markers') {
+    result = await page.evaluate(() => {
+      const pseudo = (id, which) => getComputedStyle(document.getElementById(id), which);
+      const anyGlow = ['zl', 'zr', 'wheel'].some((id) => ['::before', '::after', null].some((w) =>
+        (w ? pseudo(id, w) : getComputedStyle(document.getElementById(id))).backgroundImage.includes('radial')));
+      const wheel = document.getElementById('wheel');
+      return {
+        left: document.getElementById('zl').textContent.trim(),
+        right: document.getElementById('zr').textContent.trim(),
+        arrows: wheel.querySelectorAll('.arrow').length,
+        line: wheel.querySelectorAll('.line').length,
+        anyGlow,
+      };
+    });
   } else if (scenario === 'wheelpos') {
     const p = await page.locator('#pad').boundingBox();
     const w = await page.locator('#wheel').boundingBox();

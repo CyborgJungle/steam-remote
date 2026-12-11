@@ -93,9 +93,9 @@ curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.
 | two-finger drag | scroll |
 | three-finger tap | middle click |
 | tap, then touch again and drag | click-and-drag / select text |
-| hold the **bottom-left** corner | hold the left button. Move with another finger to drag items |
-| hold the **bottom-right** corner | hold the right button |
-| the area in the **top-right** | scroll: drag down to scroll down, like a mouse wheel |
+| hold the **L** corner (bottom-left) | hold the left button. Move with another finger to drag items |
+| hold the **R** corner (bottom-right) | hold the right button |
+| drag along the **↕** line (top-right) | scroll: drag down to scroll down, like a mouse wheel |
 
 | Buttons at the bottom | |
 |---|---|
@@ -110,6 +110,9 @@ symbols. **⇧** capitalises the next letter. Tap it twice quickly for caps lock
 
 Tap the **circle** next to the arrow for the PC keys: F1–F12, Tab, Alt, ❖ (Super, opens
 the app menu), Del and the arrow keys. A filled circle means the full keyboard is showing. The touchpad keeps working while the keyboard is open.
+
+Works on iPhone and Android, in portrait and landscape. Turn the phone sideways for a wider
+keyboard, which shows the F-keys in one row.
 
 In Konsole, copy and paste are Ctrl+Shift+C / Ctrl+Shift+V: use the keyboard for those.
 
