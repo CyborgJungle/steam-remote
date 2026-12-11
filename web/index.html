@@ -38,6 +38,8 @@
     box-shadow:var(--shadow); }
   #hint { color:var(--dim); font-size:13px; text-align:center; line-height:1.8; pointer-events:none;
     transition:opacity .4s; padding:0 56px; }
+  #hint .ico { width:.62em; height:1.25em; vertical-align:-.3em; fill:none; stroke:currentColor;
+    stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
   #dot { position:absolute; top:14px; left:14px; width:8px; height:8px; border-radius:50%;
     background:var(--dim); opacity:.6; pointer-events:none; }
   #dot.on { background:#3fb950; opacity:1; }
@@ -111,7 +113,7 @@
 <body>
 <div id="pad">
   <div id="dot"></div>
-  <div id="hint">drag = move · tap = click<br>2 fingers: tap = right click<br>2 fingers: drag = scroll<br>hold L / R = hold mouse button<br>↕ = scroll</div>
+  <div id="hint">drag = move · tap = click<br>2 fingers: tap = right click<br>2 fingers: drag = scroll<br>hold L / R = hold mouse button<br><svg class="ico" viewBox="0 0 10 20" aria-hidden="true"><path d="M2 5l3-3 3 3M5 2.5v15M2 15l3 3 3-3"/></svg> = scroll</div>
   <div id="wheel" class="zone" aria-label="Scroll area"><svg class="arrow" viewBox="0 0 14 9"><path d="M1.5 7.5l5.5-6 5.5 6"/></svg><span class="line"></span><svg class="arrow" viewBox="0 0 14 9"><path d="M1.5 1.5l5.5 6 5.5-6"/></svg></div>
   <div id="zl" class="zone corner left" aria-label="Left button"><span>L</span></div>
   <div id="zr" class="zone corner right" aria-label="Right button"><span>R</span></div>

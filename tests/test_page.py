@@ -267,3 +267,14 @@ def test_fits_screen(server, device):
 def test_minimal_markers_instead_of_glows(server):
     _, res = scenario(server, "markers")
     assert res == {"left": "L", "right": "R", "arrows": 2, "line": 1, "anyGlow": False}
+
+
+# Characters that phones (iOS especially) draw as colour emoji instead of text.
+EMOJI_PRONE = set("↔↕↖↗↘↙↩↪⌚⌛⌨⏏⏩⏪⏫⏬⏭⏮⏯⏰⏱⏲⏳⏸⏹⏺▪▫▶◀◻◼◽◾☀☁☎☑☝✅✈✉✔✖✨❌❎❓❔❕❗➕➖➗➡⤴⤵⬅⬆⬇⭐")
+
+
+def test_no_emoji_glyphs_in_page():
+    html = (Path(sr.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    assert sorted(set(html) & EMOJI_PRONE) == []
+    hint = html.split('id="hint"', 1)[1].split("</div>", 1)[0]
+    assert '<svg class="ico"' in hint  # the scroll hint uses a drawn icon

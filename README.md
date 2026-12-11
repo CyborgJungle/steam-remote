@@ -4,9 +4,17 @@ Use your phone as a **touchpad and keyboard** for your Steam Machine in desktop 
 It runs in your phone's browser and saves to your home screen like an app.
 There's no app store app to install.
 
-<img src="docs/screenshot.png" alt="Steam Remote on a phone: touchpad with scroll area, phone-style keyboard, copy/paste/Esc buttons" width="300">
+<p>
+  <img src="docs/screenshot.png" alt="Dark mode: touchpad with scroll line and L / R corners, phone-style keyboard" width="240">
+  <img src="docs/screenshot-full.png" alt="Full keyboard with F1 to F12, Tab, Alt, Super, Del and arrow keys" width="240">
+  <img src="docs/screenshot-light.png" alt="Light mode with the keyboard closed: a big touchpad" width="240">
+</p>
+<p>
+  <img src="docs/screenshot-landscape.png" alt="Landscape: wide keyboard with one row of F-keys" width="732">
+</p>
 
 - **Smooth:** a live connection with low lag, and the pointer moves at the phone screen's own rate.
+  Move slowly for precision; a quick swipe crosses the whole screen.
 - **Light:** one small Python program using only Python's built-in libraries, with nothing extra to install.
   When idle it uses **no CPU** and never touches the GPU (about 20 MB of memory), so it won't
   affect your games.
@@ -15,6 +23,7 @@ There's no app store app to install.
 - **Self-updating:** when you open the app, the Steam Machine checks GitHub for a newer
   version, installs it, and your phone reloads with it. No reinstalling.
 - **Light and dark mode:** follows your phone's setting.
+- **Any phone:** iPhone and Android, portrait and landscape.
 
 Works on the Steam Machine and Steam Deck (SteamOS), and on most other Linux desktops
 (KDE, GNOME; Wayland or X11) that use systemd and have Python 3.
@@ -87,7 +96,7 @@ curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.
 
 | On the touchpad | Does |
 |---|---|
-| drag one finger | move the pointer |
+| drag one finger | move the pointer. Slow = precise, a quick swipe goes far |
 | tap | left click |
 | two-finger tap | right click |
 | two-finger drag | scroll |
@@ -95,7 +104,7 @@ curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.
 | tap, then touch again and drag | click-and-drag / select text |
 | hold the **L** corner (bottom-left) | hold the left button. Move with another finger to drag items |
 | hold the **R** corner (bottom-right) | hold the right button |
-| drag along the **↕** line (top-right) | scroll: drag down to scroll down, like a mouse wheel |
+| drag along the **scroll line** (top-right) | scroll: drag down to scroll down, like a mouse wheel |
 
 | Buttons at the bottom | |
 |---|---|
@@ -126,6 +135,8 @@ sends Ctrl+V, which a terminal shows as `^`.
 - **The page won't load:** check that the phone and the Steam Machine are on the same Wi‑Fi. If the
   Steam Machine's IP changed, show the link again (above). To stop that happening, give it a
   fixed IP in your router's settings ("DHCP reservation").
+- **Pointer too fast or too slow:** on the Steam Machine, open **System Settings → Mouse & Touchpad**
+  and change the pointer speed. The phone uses that setting too.
 - **Is it running?**
   ```bash
   systemctl --user status steam-remote --no-pager
@@ -184,6 +195,7 @@ python3 -m pytest tests -q
 The browser tests need Node.js with Playwright and Chromium.
 
 The app icons are built from `tools/icon-source.png` with `python3 tools/make_icons.py` (needs Pillow).
+The screenshots in `docs/` are made with `node tools/screenshots.js`.
 
 ## License
 
