@@ -1,78 +1,165 @@
 # Steam Remote
 
-Use your phone as a touchpad and keyboard for your Steam Machine's desktop mode
-(or any Linux desktop, Wayland or X11). Open a web page on your phone. There's
-no app to install.
+Use your phone as a **touchpad and keyboard** for your Steam Machine in desktop mode.
+It runs in your phone's browser and saves to your home screen like an app.
+There's no app store app to install.
 
-- **Light:** one Python file using only the standard library, with nothing to install.
-  When idle it uses no CPU and never touches the GPU (about 20 MB of memory).
-  It runs at the lowest CPU and disk priority.
-- **Out of the way:** the virtual mouse and keyboard exist only while your phone
-  is connected. Locking your phone or closing the page removes them.
-- **Private:** the link has a secret key in it. Without that key nobody on your
-  Wi‑Fi can control the machine.
+<img src="docs/screenshot.png" alt="Steam Remote on a phone: a large touchpad, F1–F12 keys and a key bar" width="300">
 
-## Install (on the Steam Machine, desktop mode)
+- **Smooth:** a live connection with low lag, and the pointer moves at the phone screen's own rate.
+- **Light:** one small Python program using only Python's built-in libraries, with nothing extra to install.
+  When idle it uses **no CPU** and never touches the GPU (about 20 MB of memory), so it won't
+  affect your games.
+- **Out of the way:** the virtual mouse and keyboard only exist while your phone is connected.
+- **Private:** your link has a secret key in it. Without that key nobody else on your Wi‑Fi can use it.
+- **Self-updating:** the phone app reloads itself whenever the Steam Machine has a newer version.
 
-1. Copy this folder to the Steam Machine (or `git clone` it).
-2. Open **Konsole** in that folder and run:
+Works on the Steam Machine and Steam Deck (SteamOS), and on most other Linux desktops
+(KDE, GNOME; Wayland or X11) that use systemd and have Python 3.
 
+---
+
+## Install
+
+On the Steam Machine, switch to **desktop mode** and open **Konsole**: click the app
+launcher in the bottom-left, type `Konsole`, press Enter. If you have no keyboard,
+press **Steam + X** for the on-screen keyboard. Then paste this and press Enter
+(in Konsole, paste is **Ctrl+Shift+V**):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.sh | bash
+```
+
+When it finishes it shows your phone link, for example:
+
+```
+http://192.168.1.50:8765/?k=Abc123...
+```
+
+It starts automatically every time the Steam Machine boots. No `sudo` or password needed.
+
+<details>
+<summary>Install without the command (download a ZIP instead)</summary>
+
+1. On this page, click the green **Code** button and choose **Download ZIP**.
+2. In Konsole:
    ```bash
-   ./install.sh
+   cd ~/Downloads && python3 -m zipfile -e steam-remote-main.zip . && bash steam-remote-main/install.sh
    ```
+</details>
 
-3. It prints a link like `http://192.168.1.50:8765/?k=…`. Open it on your phone
-   and choose **Add to Home Screen**. From then on, tap the icon and you're connected.
+## Put it on your phone
 
-It starts automatically every time the Steam Machine starts. No `sudo` needed.
+Your phone must be on the **same Wi‑Fi** as the Steam Machine. Open your link, then:
 
-### Save it as an app on your phone
+- **iPhone (Safari):** tap **Share**, then **Add to Home Screen**.
+- **Android (Chrome):** tap **⋮**, then **Add to Home screen**, then **Install**.
 
-- **iPhone (Safari):** open the link, tap **Share**, then **Add to Home Screen**. It opens
-  full screen like an app, with its own icon.
-- **Android (Chrome):** open the link, tap **⋮**, then **Add to Home screen** and choose
-  **Install**. If Chrome only offers a shortcut, or the app opens with an address bar,
-  that's because the link is plain `http`. To fix it:
-  1. In Chrome, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`
-  2. Turn it **Enabled** and type your link's address (e.g. `http://192.168.1.50:8765`) in the box.
-  3. Tap **Relaunch**, then open the link again and **Install**.
+From then on, tap the icon and you're connected. The green dot in the corner means connected.
 
-### Updates
+<details>
+<summary>Android: it only makes a shortcut, or opens with an address bar?</summary>
 
-The phone app updates itself. Whenever the Steam Machine has a newer version, the app
-reloads with it the next time it connects. Nothing to reinstall on the phone.
+Chrome only installs full-screen apps from secure (`https`) sites. Your Steam Machine uses
+plain `http`, so tell Chrome to trust it:
+
+1. In Chrome, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`
+2. Set it to **Enabled** and type your link's start in the box, e.g. `http://192.168.1.50:8765`
+3. Tap **Relaunch**, open your link again and choose **Install**.
+</details>
+
+## Update
+
+Run the install command again. It keeps your link and key the same:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.sh | bash
+```
+
+The phone app picks up the new version by itself the next time it connects.
 
 ## Using it
 
-| Gesture | Does |
+| On the touchpad | Does |
 |---|---|
 | drag one finger | move the pointer |
 | tap | left click |
 | two-finger tap | right click |
 | two-finger drag | scroll |
 | three-finger tap | middle click |
-| tap, then touch again and drag | click-and-drag / select |
-| ⌨ | open the phone keyboard |
+| tap, then touch again and drag | click-and-drag / select text |
 
-The bottom bar has Esc, Enter, Backspace, ← →, **Fn** (shows F1–F12) and ❖ (opens the app menu).
-
-The green dot in the corner means you're connected.
+| Key bar | |
+|---|---|
+| ⌨ | open the phone keyboard and type |
+| Esc ⏎ ⌫ ← → | Escape, Enter, Backspace, arrow keys |
+| Fn | show / hide F1–F12 |
+| ❖ | open the app menu (Super key) |
 
 ## Troubleshooting
 
-- **Page won't load:** your phone and the Steam Machine must be on the same Wi‑Fi.
-  If the IP changed, run `python3 ~/.local/share/steam-remote/steam_remote.py --print-url`
-  for the new link. To stop that happening, give the Steam Machine a fixed
-  IP address in your router's settings.
-- **Connects but the mouse doesn't move:** the installer prints a one-time fix if your
-  user can't access `/dev/uinput`.
-- **Logs:** `journalctl --user -u steam-remote -f`
-- **Typing:** text is typed with a US keyboard layout. Characters that layout can't type, like emoji, are skipped.
+- **Show my link again:**
+  ```bash
+  python3 ~/.local/share/steam-remote/steam_remote.py --print-url
+  ```
+- **The page won't load:** check that the phone and the Steam Machine are on the same Wi‑Fi. If the
+  Steam Machine's IP changed, show the link again (above). To stop that happening, give it a
+  fixed IP in your router's settings ("DHCP reservation").
+- **Is it running?**
+  ```bash
+  systemctl --user status steam-remote --no-pager
+  ```
+- **Logs:**
+  ```bash
+  journalctl --user -u steam-remote -n 50 --no-pager
+  ```
+- **Connected (green dot) but the mouse doesn't move:** the installer prints a one-time fix if
+  your user can't create a virtual mouse and keyboard (`/dev/uinput`).
+- **Typing:** text is typed using a US keyboard layout. Characters that layout can't type, like emoji, are skipped.
+- **New secret key** (if you shared your link by accident):
+  ```bash
+  rm ~/.config/steam-remote/token && curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.sh | bash
+  ```
 
 ## Uninstall
 
 ```bash
-./uninstall.sh
+bash ~/.local/share/steam-remote/uninstall.sh
 ```
 
-Add `--purge` to also delete the secret key.
+Add `--purge` to also delete your secret key.
+
+---
+
+## How it works
+
+- `steam_remote.py` is a small web server that uses only Python's built-in libraries. It serves the
+  phone page and accepts a live connection (a WebSocket) on port 8765. It waits
+  for messages without any timers or polling, which is why it uses no CPU while idle.
+- When the first phone connects, it creates a virtual mouse and keyboard with Linux's
+  `/dev/uinput`, so it works on Wayland and X11 alike. When the last phone disconnects it removes
+  them again, and releases any held keys or buttons first.
+- It runs as a systemd **user** service at low CPU and disk priority
+  (`~/.config/systemd/user/steam-remote.service`). Everything lives in your home folder, so
+  SteamOS updates don't remove it.
+- The phone sends pointer movement at most once per screen refresh, and only while a finger is down.
+
+| File | Purpose |
+|---|---|
+| `steam_remote.py` | the server: web, WebSocket, virtual input device |
+| `web/` | the phone app (one HTML file, manifest, icons) |
+| `get.sh` | one-command install / update from GitHub |
+| `install.sh`, `uninstall.sh` | install as a user service / remove it |
+| `tests/` | automated tests (pytest; browser tests use Playwright) |
+
+### Development
+
+```bash
+python3 -m pytest tests -q
+```
+
+The browser tests need Node.js with Playwright and Chromium.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

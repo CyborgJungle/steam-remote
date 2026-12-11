@@ -14,6 +14,7 @@ fi
 
 mkdir -p "$DEST/web" "$UNIT_DIR"
 install -m 644 "$SRC/steam_remote.py" "$DEST/"
+install -m 755 "$SRC/uninstall.sh" "$DEST/"
 install -m 644 "$SRC"/web/* "$DEST/web/"
 sed "s#@PORT@#$PORT#" "$SRC/steam-remote.service" > "$UNIT_DIR/steam-remote.service"
 

@@ -24,6 +24,7 @@ def test_install_places_files_and_enables_service(tmp_path):
     share = tmp_path / ".local/share/steam-remote"
     assert (share / "steam_remote.py").exists()
     assert (share / "web/index.html").exists()
+    assert (share / "uninstall.sh").exists()
     unit = (tmp_path / ".config/systemd/user/steam-remote.service").read_text()
     assert "--port 8765" in unit and "Nice=10" in unit and "@PORT@" not in unit
     assert "--user enable steam-remote.service" in calls
@@ -42,3 +43,23 @@ def test_uninstall_removes_files_keeps_token(tmp_path):
     assert "--user disable --now steam-remote.service" in calls
     run("uninstall.sh", tmp_path, "--purge")
     assert not (tmp_path / ".config/steam-remote").exists()
+
+
+def test_get_script_downloads_and_installs(tmp_path):
+    import tarfile
+    # Same layout as GitHub's main.tar.gz: everything under steam-remote-main/
+    tarball = tmp_path / "main.tar.gz"
+    with tarfile.open(tarball, "w:gz") as tar:
+        for name in ("steam_remote.py", "install.sh", "uninstall.sh", "steam-remote.service", "web"):
+            tar.add(ROOT / name, arcname=f"steam-remote-main/{name}")
+    home = tmp_path / "home"
+    home.mkdir()
+    os.environ["STEAM_REMOTE_URL"] = f"file://{tarball}"
+    try:
+        out, calls = run("get.sh", home)
+    finally:
+        del os.environ["STEAM_REMOTE_URL"]
+    assert out.returncode == 0, out.stderr
+    assert (home / ".local/share/steam-remote/web/index.html").exists()
+    assert "--user restart steam-remote.service" in calls
+    assert ":8765/?k=" in out.stdout
