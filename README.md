@@ -4,7 +4,7 @@ Use your phone as a **touchpad and keyboard** for your Steam Machine in desktop 
 It runs in your phone's browser and saves to your home screen like an app.
 There's no app store app to install.
 
-<img src="docs/screenshot.png" alt="Steam Remote on a phone: a large touchpad, F1–F12 keys and a key bar" width="300">
+<img src="docs/screenshot.png" alt="Steam Remote on a phone: touchpad with scroll wheel, full keyboard with F-keys, copy/paste/print-screen buttons" width="300">
 
 - **Smooth:** a live connection with low lag, and the pointer moves at the phone screen's own rate.
 - **Light:** one small Python program using only Python's built-in libraries, with nothing extra to install.
@@ -12,7 +12,9 @@ There's no app store app to install.
   affect your games.
 - **Out of the way:** the virtual mouse and keyboard only exist while your phone is connected.
 - **Private:** your link has a secret key in it. Without that key nobody else on your Wi‑Fi can use it.
-- **Self-updating:** the phone app reloads itself whenever the Steam Machine has a newer version.
+- **Self-updating:** when you open the app, the Steam Machine checks GitHub for a newer
+  version, installs it, and your phone reloads with it. No reinstalling.
+- **Light and dark mode:** follows your phone's setting.
 
 Works on the Steam Machine and Steam Deck (SteamOS), and on most other Linux desktops
 (KDE, GNOME; Wayland or X11) that use systemd and have Python 3.
@@ -68,15 +70,18 @@ plain `http`, so tell Chrome to trust it:
 3. Tap **Relaunch**, open your link again and choose **Install**.
 </details>
 
-## Update
+## Updates
 
-Run the install command again. It keeps your link and key the same:
+Updates install themselves. When you open the app on your phone, the Steam Machine asks
+GitHub whether there's a newer version (at most once every 10 minutes). If there is, it
+installs it, restarts, and your phone reloads with it a few seconds later.
+It only checks while you're using the remote, never in the background.
+
+To update by hand anyway, run the install command again. Your link and key stay the same:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.sh | bash
 ```
-
-The phone app picks up the new version by itself the next time it connects.
 
 ## Using it
 
@@ -88,13 +93,23 @@ The phone app picks up the new version by itself the next time it connects.
 | two-finger drag | scroll |
 | three-finger tap | middle click |
 | tap, then touch again and drag | click-and-drag / select text |
+| hold the **bottom-left** corner | hold the left button. Move with another finger to drag items |
+| hold the **bottom-right** corner | hold the right button |
+| the strip in the **top-right** | scroll wheel: roll it down to scroll down |
 
-| Key bar | |
+| Buttons at the bottom | |
 |---|---|
-| ⌨ | open the phone keyboard and type |
-| Esc ⏎ ⌫ ← → | Escape, Enter, Backspace, arrow keys |
-| Fn | show / hide F1–F12 |
-| ❖ | open the app menu (Super key) |
+| ⌃ / ⌄ | open / close the full keyboard |
+| Copy, Paste | Ctrl+C, Ctrl+V |
+| PrtSc | Print Screen (screenshot) |
+| ⌨ | the phone's own keyboard, for typing with autocorrect and swipe |
+
+The **full keyboard** has Esc and F1–F12 on top, then a normal PC layout with Tab, Caps,
+Shift, Ctrl, ❖ (Super, opens the app menu), Alt, arrows and Del. Shift, Ctrl, Alt and ❖
+apply to the next key you tap, so for Ctrl+Z tap **Ctrl**, then **z**. The touchpad keeps
+working while the keyboard is open.
+
+In Konsole, copy and paste are Ctrl+Shift+C / Ctrl+Shift+V: use the keyboard for those.
 
 ## Troubleshooting
 
@@ -136,7 +151,9 @@ Add `--purge` to also delete your secret key.
 - `steam_remote.py` is a small web server that uses only Python's built-in libraries. It serves the
   phone page and accepts a live connection (a WebSocket) on port 8765. It waits
   for messages without any timers or polling, which is why it uses no CPU while idle.
-- When the first phone connects, it creates a virtual mouse and keyboard with Linux's
+- When the first phone connects, it checks GitHub for a newer version (at most every
+  10 minutes; installed version is in `~/.local/share/steam-remote/VERSION`).
+  It also creates a virtual mouse and keyboard with Linux's
   `/dev/uinput`, so it works on Wayland and X11 alike. When the last phone disconnects it removes
   them again, and releases any held keys or buttons first.
 - It runs as a systemd **user** service at low CPU and disk priority

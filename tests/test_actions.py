@@ -113,3 +113,32 @@ def test_bad_messages_raise(msg):
     with pytest.raises(ValueError):
         c.handle(msg)
     assert d.ev == []
+
+
+@pytest.mark.parametrize("name,code", [
+    ("A", 30), ("Z", 44), ("1", 2), ("0", 11), ("MINUS", 12), ("EQUAL", 13),
+    ("GRAVE", 41), ("LEFTBRACE", 26), ("RIGHTBRACE", 27), ("BACKSLASH", 43),
+    ("SEMICOLON", 39), ("APOSTROPHE", 40), ("COMMA", 51), ("DOT", 52), ("SLASH", 53),
+    ("CAPSLOCK", 58), ("SYSRQ", 99), ("PAGEUP", 104), ("PAGEDOWN", 109), ("INSERT", 110),
+])
+def test_full_keyboard_keys(name, code):
+    d, c = ctl()
+    c.handle({"t": "k", "k": name})
+    assert d.ev == [(sr.EV_KEY, code, 1), "SYN", (sr.EV_KEY, code, 0), "SYN"]
+
+
+def test_key_with_modifiers_presses_and_releases_in_order():
+    d, c = ctl()
+    c.handle({"t": "k", "k": "C", "m": ["CTRL", "SHIFT"]})
+    keys = [e for e in d.ev if e != "SYN"]
+    assert keys == [(sr.EV_KEY, 29, 1), (sr.EV_KEY, 42, 1),
+                    (sr.EV_KEY, 46, 1), (sr.EV_KEY, 46, 0),
+                    (sr.EV_KEY, 42, 0), (sr.EV_KEY, 29, 0)]
+
+
+@pytest.mark.parametrize("mods", [["NOPE"], "CTRL", ["CTRL"] * 5, [1]])
+def test_bad_modifiers_raise(mods):
+    d, c = ctl()
+    with pytest.raises(ValueError):
+        c.handle({"t": "k", "k": "C", "m": mods})
+    assert d.ev == []

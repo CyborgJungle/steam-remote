@@ -83,10 +83,6 @@ def test_two_finger_drag_scrolls(server):
     assert downs(ev) == []
 
 
-def test_esc_button(server):
-    ev, _ = scenario(server, "esc")
-    assert downs(ev) == [1]
-
 
 def test_typing(server):
     ev, _ = scenario(server, "type")
@@ -114,20 +110,7 @@ def test_app_is_named_steam_remote(server):
     assert names == {"Steam Remote"}
 
 
-def test_bar_layout(server):
-    _, res = scenario(server, "bar")
-    assert res == ["kb", "ESC", "ENTER", "BACKSPACE", "LEFT", "RIGHT", "fn", "SUPER"]
 
-
-def test_bar_keys_send(server):
-    ev, _ = scenario(server, "barkeys")
-    assert downs(ev) == [28, 14, 105, 106, 125]
-
-
-def test_function_key_panel(server):
-    ev, res = scenario(server, "fkeys")
-    assert res == {"hiddenBefore": True, "hiddenAfter": True, "count": 12}
-    assert downs(ev) == [63, 88]  # F5, F12
 
 
 def test_stale_page_reloads_itself(server):
@@ -146,3 +129,68 @@ def test_stale_page_reloads_itself(server):
 def test_current_page_does_not_reload(server):
     _, res = scenario(server, "fresh")
     assert res == {"loads": 1, "version": server.version}
+
+
+
+def test_esc_key(server):
+    ev, _ = scenario(server, "esc")
+    assert downs(ev) == [1]
+
+
+def test_collapsed_shows_toggle_and_quick_buttons(server):
+    _, res = scenario(server, "tools")
+    assert res == {"ids": ["toggle", "copy", "paste", "prtsc", "type"], "kbdHidden": True}
+
+
+def test_quick_buttons(server):
+    ev, _ = scenario(server, "quick")
+    assert downs(ev) == [29, 46, 29, 47, 99]  # Ctrl+C, Ctrl+V, PrintScreen
+
+
+def test_keyboard_has_f_row_on_top_and_collapses(server):
+    ev, res = scenario(server, "fkeys")
+    assert res["firstRow"] == ["ESC"] + [f"F{i}" for i in range(1, 13)]
+    assert res["toolsAboveKbd"] is True
+    assert res["hiddenAfter"] is True
+    assert downs(ev) == [63, 88]
+
+
+def test_sticky_shift_and_ctrl_apply_to_next_key_only(server):
+    ev, _ = scenario(server, "sticky")
+    assert downs(ev) == [42, 30, 30, 29, 44]  # Shift+A, a, Ctrl+Z
+
+
+def test_touchpad_works_with_keyboard_open(server):
+    ev, _ = scenario(server, "tapopen")
+    assert downs(ev) == [sr.BTN_LEFT]
+
+
+def test_scroll_wheel_strip(server):
+    ev, _ = scenario(server, "wheel")
+    hi = sum(v for t, c, v in ev if (t, c) == (sr.EV_REL, sr.REL_WHEEL_HI_RES))
+    assert hi < -120  # roll down = scroll down, like a mouse wheel
+    assert downs(ev) == []
+
+
+def test_hold_left_corner_and_drag(server):
+    ev, res = scenario(server, "cornerdrag")
+    keys = [(c, v) for t, c, v in ev if t == sr.EV_KEY]
+    assert keys == [(sr.BTN_LEFT, 1), (sr.BTN_LEFT, 0)]  # held during the drag, no extra click
+    first_down = ev.index((sr.EV_KEY, sr.BTN_LEFT, 1))
+    release = ev.index((sr.EV_KEY, sr.BTN_LEFT, 0))
+    moved = sum(v for t, c, v in ev[first_down:release] if (t, c) == (sr.EV_REL, sr.REL_X))
+    assert moved > 40
+    assert res == {"glow": 1}
+
+
+def test_hold_right_corner(server):
+    ev, _ = scenario(server, "cornerright")
+    keys = [(c, v) for t, c, v in ev if t == sr.EV_KEY]
+    assert keys == [(sr.BTN_RIGHT, 1), (sr.BTN_RIGHT, 0)]
+
+
+def test_follows_phone_light_and_dark_mode(server):
+    _, res = scenario(server, "theme")
+    assert res["light"] != res["dark"]
+    rgb = [int(x) for x in res["light"][4:-1].split(",")[:3]]
+    assert sum(rgb) > 600  # light background in light mode

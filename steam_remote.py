@@ -16,7 +16,10 @@ import os
 import secrets
 import socket
 import struct
+import subprocess
 import sys
+import time
+import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -88,7 +91,13 @@ KEYS = {
     "UP": 103, "DOWN": 108, "LEFT": 105, "RIGHT": 106, "SUPER": 125,
     "DELETE": 111, "HOME": 102, "END": 107,
     **{f"F{i}": 58 + i for i in range(1, 11)}, "F11": 87, "F12": 88,
+    "MINUS": 12, "EQUAL": 13, "GRAVE": 41, "LEFTBRACE": 26, "RIGHTBRACE": 27,
+    "BACKSLASH": 43, "SEMICOLON": 39, "APOSTROPHE": 40, "COMMA": 51, "DOT": 52,
+    "SLASH": 53, "CAPSLOCK": 58, "SYSRQ": 99, "PAGEUP": 104, "PAGEDOWN": 109,
+    "INSERT": 110,
 }
+MODIFIERS = {"CTRL": 29, "SHIFT": 42, "ALT": 56, "ALTGR": 100, "SUPER": 125}
+
 BUTTONS = {"l": BTN_LEFT, "r": BTN_RIGHT, "m": BTN_MIDDLE}
 MAX_DELTA = 2000
 MAX_TEXT = 256
@@ -112,6 +121,7 @@ def _build_char_map():
 
 
 CHAR_MAP = _build_char_map()
+KEYS.update({ch.upper(): CHAR_MAP[ch][0] for ch in "abcdefghijklmnopqrstuvwxyz0123456789"})
 
 
 def _int(v):
@@ -172,10 +182,23 @@ class Controller:
         self.dev.syn()
 
     def _on_k(self, msg):
+        """Tap a key, optionally while holding modifiers: {"k": "C", "m": ["CTRL"]}."""
         code = KEYS.get(msg.get("k"))
         if code is None:
             raise ValueError("unknown key")
+        mods = msg.get("m", [])
+        if not isinstance(mods, list) or len(mods) > 4:
+            raise ValueError("bad modifiers")
+        mod_codes = [MODIFIERS.get(m) if isinstance(m, str) else None for m in mods]
+        if None in mod_codes:
+            raise ValueError("unknown modifier")
+        for m in mod_codes:
+            self.dev.emit(EV_KEY, m, 1)
         self._tap(code)
+        for m in reversed(mod_codes):
+            self.dev.emit(EV_KEY, m, 0)
+        if mod_codes:
+            self.dev.syn()
 
     def _on_txt(self, msg):
         s = msg.get("s")
@@ -278,8 +301,10 @@ def _tune_socket(sock):
 
 
 class Server:
-    def __init__(self, token, web_dir, device_factory=UInputDevice):
+    def __init__(self, token, web_dir, device_factory=UInputDevice, updater=None):
         self.token = token
+        self.updater = updater
+        self._update_task = None
         self.web_dir = Path(web_dir)
         self.device_factory = device_factory
         self.version = web_version(self.web_dir)
@@ -306,6 +331,8 @@ class Server:
             self.dev = self.device_factory()
             self.ctl = Controller(self.dev)
             log("phone connected: virtual input device created")
+            if self.updater:  # a phone just showed up: good moment to look for updates
+                self._update_task = asyncio.ensure_future(self.updater.check())
         self.active += 1
 
     def _release(self):
@@ -396,6 +423,68 @@ class Server:
             self._release()
 
 
+# --------------------------------------------------------------- updates ---
+
+REPO = "CyborgJungle/steam-remote"
+LATEST_URL = f"https://api.github.com/repos/{REPO}/commits/main"
+GET_SH_URL = f"https://raw.githubusercontent.com/{REPO}/main/get.sh"
+
+
+def fetch_latest_commit():
+    req = urllib.request.Request(LATEST_URL, headers={
+        "Accept": "application/vnd.github.sha", "User-Agent": "steam-remote"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        sha = r.read(100).decode().strip()
+    return sha if len(sha) == 40 and all(c in "0123456789abcdef" for c in sha) else ""
+
+
+def start_update():
+    """Run get.sh outside this service, so restarting the service doesn't kill it."""
+    subprocess.Popen(
+        ["systemd-run", "--user", "--collect", "--quiet", "--unit=steam-remote-update",
+         "bash", "-c", f"curl -fsSL {GET_SH_URL} | bash"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+class Updater:
+    """Asks GitHub for the newest version when a phone connects (at most every
+    10 minutes). No timers: costs nothing while nobody uses the remote."""
+
+    INTERVAL = 600
+
+    def __init__(self, version_file, fetch_latest=fetch_latest_commit,
+                 run_update=start_update, clock=time.monotonic):
+        self.version_file = Path(version_file)
+        self.fetch_latest = fetch_latest
+        self.run_update = run_update
+        self.clock = clock
+        self._last = None
+
+    async def check(self):
+        now = self.clock()
+        if self._last is not None and now - self._last < self.INTERVAL:
+            return False
+        self._last = now
+        try:
+            latest = (await asyncio.to_thread(self.fetch_latest) or "").strip()
+        except Exception as e:  # offline, GitHub down, rate limited...
+            log(f"update check skipped: {e}")
+            return False
+        try:
+            installed = self.version_file.read_text().strip()
+        except OSError:
+            installed = ""
+        if not latest or latest == installed:
+            return False
+        log(f"new version {latest[:7]} on GitHub: updating")
+        try:
+            self.run_update()
+        except OSError as e:
+            log(f"update failed to start: {e}")
+            return False
+        return True
+
+
 # ------------------------------------------------------------------ main ---
 
 DEFAULT_TOKEN_FILE = Path.home() / ".config" / "steam-remote" / "token"
@@ -435,6 +524,8 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--token-file", default=str(DEFAULT_TOKEN_FILE))
     ap.add_argument("--print-url", action="store_true", help="print the phone link and exit")
+    ap.add_argument("--auto-update", action="store_true",
+                    help="when a phone connects, install a newer version from GitHub")
     args = ap.parse_args(argv)
     token = load_or_create_token(args.token_file)
     if args.print_url:
@@ -442,7 +533,9 @@ def main(argv=None):
         return
 
     async def serve():
-        srv = Server(token, Path(__file__).resolve().parent / "web")
+        here = Path(__file__).resolve().parent
+        updater = Updater(here / "VERSION") if args.auto_update else None
+        srv = Server(token, here / "web", updater=updater)
         await srv.start(args.host, args.port)
         log(f"steam-remote listening on port {srv.port}")
         try:

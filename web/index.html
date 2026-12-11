@@ -3,37 +3,93 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0b0d10">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e9ecf0" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Steam Remote">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Steam Remote</title>
 <style>
-  :root { color-scheme: dark; --bg:#0b0d10; --pad:#12151a; --key:#1c2128; --fg:#c9d1d9; --dim:#5a6470; }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  :root {
+    --bg:#0b0d10; --pad:#12151a; --key:#1f242b; --key2:#2a3038; --press:#3a424c;
+    --fg:#d6dce3; --dim:#5a6470; --accent:#58a6ff; --shadow:none;
+    --glow:rgba(120,170,255,.07); --glow-on:rgba(120,170,255,.38);
+    --ridge:rgba(255,255,255,.16); --wheel:rgba(255,255,255,.035);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg:#e9ecf0; --pad:#ffffff; --key:#ffffff; --key2:#d3d8de; --press:#bfc6ce;
+      --fg:#1f2328; --dim:#8b949e; --accent:#0969da; --shadow:0 1px 0 rgba(0,0,0,.22);
+      --glow:rgba(9,105,218,.07); --glow-on:rgba(9,105,218,.30);
+      --ridge:rgba(0,0,0,.16); --wheel:rgba(0,0,0,.035);
+    }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
-    font: 15px/1.3 system-ui, -apple-system, sans-serif; overflow:hidden;
+    font:15px/1.3 system-ui, -apple-system, sans-serif; overflow:hidden;
     overscroll-behavior:none; user-select:none; -webkit-user-select:none; }
   body { display:flex; flex-direction:column; height:100dvh;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+
+  /* ---- touchpad ---- */
   #pad { flex:1; position:relative; margin:8px 8px 0; border-radius:18px; background:var(--pad);
-    touch-action:none; display:flex; align-items:center; justify-content:center; }
-  #hint { color:var(--dim); font-size:13px; text-align:center; line-height:1.8; pointer-events:none; }
-  #dot { position:absolute; top:12px; left:12px; width:8px; height:8px; border-radius:50%; background:#444; }
-  #dot.on { background:#3fb950; }
-  #bar { display:flex; gap:6px; padding:8px 8px calc(8px + env(safe-area-inset-bottom)); }
-  #bar button { flex:1; min-width:0; height:46px; border:0; border-radius:12px; background:var(--key);
-    color:var(--fg); font:inherit; font-size:17px; padding:0; touch-action:manipulation; }
-  #bar button:active, #bar button.on { background:#2d333b; }
-  #fkeys { display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; padding:8px 8px 0; }
-  #fkeys[hidden] { display:none; }
-  #fkeys button { height:40px; border:0; border-radius:10px; background:var(--key); color:var(--fg);
-    font:inherit; font-size:14px; padding:0; touch-action:manipulation; }
-  #fkeys button:active { background:#2d333b; }
+    touch-action:none; overflow:hidden; display:flex; align-items:center; justify-content:center;
+    box-shadow:var(--shadow); }
+  #hint { color:var(--dim); font-size:13px; text-align:center; line-height:1.8; pointer-events:none;
+    transition:opacity .4s; padding:0 56px; }
+  #dot { position:absolute; top:14px; left:14px; width:8px; height:8px; border-radius:50%;
+    background:var(--dim); opacity:.6; pointer-events:none; }
+  #dot.on { background:#3fb950; opacity:1; }
+
+  /* scroll wheel, top right */
+  #wheel { position:absolute; top:10px; right:10px; width:38px; height:min(40%, 190px);
+    border-radius:19px; background:var(--wheel); overflow:hidden; transition:background .15s; }
+  #wheel::before { content:""; position:absolute; inset:0 11px;
+    background:repeating-linear-gradient(to bottom, var(--ridge) 0 2px, transparent 2px 11px);
+    background-position:0 var(--roll, 0px);
+    -webkit-mask:linear-gradient(transparent, #000 30%, #000 70%, transparent);
+            mask:linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+  #wheel.on { background:var(--glow-on); }
+
+  /* left / right mouse button corners: a soft glow, no visible buttons */
+  .corner { position:absolute; bottom:0; width:120px; height:120px; }
+  .corner::before, .corner::after { content:""; position:absolute; inset:0; transition:opacity .18s; }
+  .corner.left::before  { background:radial-gradient(circle at 0 100%, var(--glow) 0, transparent 70%); }
+  .corner.right::before { background:radial-gradient(circle at 100% 100%, var(--glow) 0, transparent 70%); }
+  .corner.left::after   { background:radial-gradient(circle at 0 100%, var(--glow-on) 0, transparent 72%); opacity:0; }
+  .corner.right::after  { background:radial-gradient(circle at 100% 100%, var(--glow-on) 0, transparent 72%); opacity:0; }
+  .corner.left  { left:0; }
+  .corner.right { right:0; }
+  .corner.on::after { opacity:1; }
+
+  /* ---- dock: toolbar + keyboard ---- */
+  #dock { padding:6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  #tools { display:flex; gap:6px; padding:0 2px 6px; }
+  #tools button { height:40px; border:0; border-radius:12px; background:var(--key2); color:var(--fg);
+    font:inherit; font-size:14px; padding:0 10px; touch-action:manipulation; box-shadow:var(--shadow); }
+  #tools .grow { flex:1; }
+  #toggle { width:56px; flex:none; display:flex; align-items:center; justify-content:center; }
+  #toggle svg { width:20px; height:20px; transition:transform .2s; }
+  body.kbd-open #toggle svg { transform:rotate(180deg); }
+  #type { width:56px; flex:none; font-size:20px !important; }
+  #type.on { background:var(--accent); color:#fff; }
+
+  #kbd { display:flex; flex-direction:column; gap:6px; }
+  #kbd[hidden] { display:none; }
+  .row { display:flex; gap:4px; }
+  .row button { flex:1 1 0; min-width:0; height:40px; border:0; border-radius:7px; padding:0;
+    background:var(--key); color:var(--fg); font:inherit; font-size:16px; box-shadow:var(--shadow);
+    touch-action:manipulation; overflow:hidden; white-space:nowrap; }
+  .row.f button { height:32px; font-size:12px; background:var(--key2); }
+  .row button.wide { background:var(--key2); font-size:13px; }
+  .row button.mod.on { background:var(--accent); color:#fff; }
+  #dock button:active { background:var(--press); }
+
   #kbin { position:fixed; left:0; bottom:0; width:1px; height:1px; opacity:0; font-size:16px;
     border:0; padding:0; caret-color:transparent; }
   #msg { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
@@ -41,30 +97,22 @@
 </style>
 </head>
 <body>
-<div id="pad"><div id="dot"></div><div id="hint">move · tap = click<br>2-finger tap = right click<br>2-finger drag = scroll<br>tap, then drag = select</div></div>
-<div id="fkeys" hidden>
-  <button data-key="F1">F1</button>
-  <button data-key="F2">F2</button>
-  <button data-key="F3">F3</button>
-  <button data-key="F4">F4</button>
-  <button data-key="F5">F5</button>
-  <button data-key="F6">F6</button>
-  <button data-key="F7">F7</button>
-  <button data-key="F8">F8</button>
-  <button data-key="F9">F9</button>
-  <button data-key="F10">F10</button>
-  <button data-key="F11">F11</button>
-  <button data-key="F12">F12</button>
+<div id="pad">
+  <div id="dot"></div>
+  <div id="hint">drag = move · tap = click<br>2 fingers: tap = right click<br>2 fingers: drag = scroll<br>hold a bottom corner = hold button<br>top right = scroll wheel</div>
+  <div id="wheel" class="zone" aria-label="Scroll wheel"></div>
+  <div id="zl" class="zone corner left" aria-label="Left button"></div>
+  <div id="zr" class="zone corner right" aria-label="Right button"></div>
 </div>
-<div id="bar">
-  <button id="kb" aria-label="Keyboard">⌨</button>
-  <button data-key="ESC">Esc</button>
-  <button data-key="ENTER" aria-label="Enter">⏎</button>
-  <button data-key="BACKSPACE" aria-label="Backspace">⌫</button>
-  <button data-key="LEFT" aria-label="Left">←</button>
-  <button data-key="RIGHT" aria-label="Right">→</button>
-  <button id="fn" aria-label="Function keys">Fn</button>
-  <button data-key="SUPER" aria-label="Menu">❖</button>
+<div id="dock">
+  <div id="tools">
+    <button id="toggle" aria-label="Show keyboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button id="copy" class="grow">Copy</button>
+    <button id="paste" class="grow">Paste</button>
+    <button id="prtsc" class="grow">PrtSc</button>
+    <button id="type" aria-label="Phone keyboard">⌨</button>
+  </div>
+  <div id="kbd" hidden></div>
 </div>
 <input id="kbin" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter">
 <div id="msg">Open the link printed by install.sh on your Steam Machine.</div>
@@ -113,12 +161,18 @@ if (!token) {
   });
 }
 
-// ---- touchpad -------------------------------------------------------------
+// ---- touchpad, wheel and button corners -----------------------------------
+// Every finger is tracked on its own, so one finger can hold a corner button
+// while another moves the pointer (drag and drop).
 const pad = document.getElementById("pad");
 const hint = document.getElementById("hint");
-let acc = { mx: 0, my: 0, sx: 0, sy: 0 }, frameQueued = false;
-let g = null;              // current gesture
+const wheel = document.getElementById("wheel");
+const acc = { mx: 0, my: 0, sx: 0, sy: 0 };
+let frameQueued = false, roll = 0;
+const fingers = new Map();     // touch id -> { zone, x, y }
+let g = null;                  // touchpad gesture (fingers in the "pad" zone)
 let lastTap = { t: 0, x: 0, y: 0 };
+const CORNER_BTN = { zl: "l", zr: "r" };
 
 function flush() {
   frameQueued = false;
@@ -128,89 +182,187 @@ function flush() {
   if (sx || sy) { send({ t: "s", x: sx, y: sy }); acc.sx -= sx; acc.sy -= sy; }
 }
 function queue() { if (!frameQueued) { frameQueued = true; requestAnimationFrame(flush); } }
-function centroid(touches) {
+
+function padFingers() { return [...fingers.values()].filter((f) => f.zone === "pad"); }
+function cornersHeld() { return [...fingers.values()].some((f) => f.zone in CORNER_BTN); }
+function centroid(list) {
   let x = 0, y = 0;
-  for (const t of touches) { x += t.clientX; y += t.clientY; }
-  return { x: x / touches.length, y: y / touches.length };
+  for (const f of list) { x += f.x; y += f.y; }
+  return { x: x / list.length, y: y / list.length };
 }
 
 pad.addEventListener("touchstart", (e) => {
   e.preventDefault();
-  hint.style.display = "none";
-  const c = centroid(e.touches);
-  if (!g) {
-    const now = performance.now();
-    const nearLast = now - lastTap.t < DRAG_GAP_MS && Math.hypot(c.x - lastTap.x, c.y - lastTap.y) < 40;
-    g = { t0: now, x0: c.x, y0: c.y, fingers: 0, moved: false, dragArmed: nearLast, dragging: false };
+  hint.style.opacity = "0";
+  for (const t of e.changedTouches) {
+    const z = t.target.closest(".zone");
+    const zone = z ? z.id : "pad";
+    fingers.set(t.identifier, { zone, x: t.clientX, y: t.clientY });
+    if (zone in CORNER_BTN) {
+      z.classList.add("on");
+      send({ t: "b", b: CORNER_BTN[zone], d: 1 });
+    } else if (zone === "wheel") {
+      wheel.classList.add("on");
+    } else if (!g) {
+      const now = performance.now();
+      const near = now - lastTap.t < DRAG_GAP_MS && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 40;
+      g = { t0: now, x0: t.clientX, y0: t.clientY, max: 0, dist: 0, dragArmed: near, dragging: false };
+    }
   }
-  g.fingers = Math.max(g.fingers, e.touches.length);
-  g.last = c; g.count = e.touches.length;
+  if (g) g.max = Math.max(g.max, padFingers().length);
 }, { passive: false });
 
 pad.addEventListener("touchmove", (e) => {
   e.preventDefault();
-  if (!g) return;
-  const c = centroid(e.touches);
-  if (e.touches.length !== g.count) { g.last = c; g.count = e.touches.length; return; }
-  const dx = c.x - g.last.x, dy = c.y - g.last.y;
-  g.last = c;
-  if (!g.moved && Math.hypot(c.x - g.x0, c.y - g.y0) > TAP_PX) g.moved = true;
-  if (e.touches.length === 1) {
-    if (g.dragArmed && g.moved && !g.dragging && g.fingers === 1) {
+  const before = padFingers();
+  const c0 = before.length ? centroid(before) : null;
+  for (const t of e.changedTouches) {
+    const f = fingers.get(t.identifier);
+    if (!f) continue;
+    if (f.zone === "wheel") {
+      const dy = t.clientY - f.y;
+      acc.sy -= dy * SCROLL;            // roll it like a mouse wheel: down = scroll down
+      roll += dy; wheel.style.setProperty("--roll", roll + "px");
+      queue();
+    }
+    f.x = t.clientX; f.y = t.clientY;
+  }
+  if (!g || !c0) return;
+  const now = padFingers();
+  const c1 = centroid(now);
+  const dx = c1.x - c0.x, dy = c1.y - c0.y;
+  g.dist += Math.hypot(dx, dy);
+  if (now.length === 1) {
+    if (g.dragArmed && g.dist > TAP_PX && !g.dragging && g.max === 1) {
       g.dragging = true; send({ t: "b", b: "l", d: 1 });
     }
     acc.mx += dx * SENS; acc.my += dy * SENS;
   } else {
-    acc.sy += dy * SCROLL;   // natural: fingers up -> content up
-    acc.sx += -dx * SCROLL;
+    acc.sy += dy * SCROLL;   // two fingers, natural: fingers up -> content up
+    acc.sx -= dx * SCROLL;
   }
   queue();
 }, { passive: false });
 
 function touchEnd(e) {
   e.preventDefault();
-  if (!g || e.touches.length) { if (g) { g.last = centroid(e.touches); g.count = e.touches.length; } return; }
+  for (const t of e.changedTouches) {
+    const f = fingers.get(t.identifier);
+    if (!f) continue;
+    fingers.delete(t.identifier);
+    if (f.zone in CORNER_BTN) {
+      flush();
+      document.getElementById(f.zone).classList.remove("on");
+      send({ t: "b", b: CORNER_BTN[f.zone], d: 0 });
+    } else if (f.zone === "wheel") {
+      wheel.classList.remove("on");
+    }
+  }
+  if (!g || padFingers().length) return;
   flush();
   const now = performance.now();
   if (g.dragging) {
     send({ t: "b", b: "l", d: 0 });
-  } else if (!g.moved && now - g.t0 < TAP_MS) {
-    if (g.fingers === 1) { send({ t: "c", b: "l" }); lastTap = { t: now, x: g.x0, y: g.y0 }; }
-    else if (g.fingers === 2) send({ t: "c", b: "r" });
-    else if (g.fingers === 3) send({ t: "c", b: "m" });
+  } else if (g.dist <= TAP_PX && now - g.t0 < TAP_MS && !cornersHeld()) {
+    if (g.max === 1) { send({ t: "c", b: "l" }); lastTap = { t: now, x: g.x0, y: g.y0 }; }
+    else if (g.max === 2) send({ t: "c", b: "r" });
+    else if (g.max === 3) send({ t: "c", b: "m" });
   }
   g = null;
 }
 pad.addEventListener("touchend", touchEnd, { passive: false });
 pad.addEventListener("touchcancel", touchEnd, { passive: false });
 
-// ---- keys bar -------------------------------------------------------------
-const bar = document.getElementById("bar");
-const kbin = document.getElementById("kbin");
-const kbBtn = document.getElementById("kb");
-const fnBtn = document.getElementById("fn");
-const fkeys = document.getElementById("fkeys");
-for (const b of document.querySelectorAll("[data-key]")) {
-  b.addEventListener("pointerdown", (e) => { e.preventDefault(); send({ t: "k", k: b.dataset.key }); });
-}
-fnBtn.addEventListener("pointerdown", (e) => {
-  e.preventDefault();
-  fkeys.hidden = !fkeys.hidden;
-  fnBtn.classList.toggle("on", !fkeys.hidden);
-});
-// Keep focus (and the phone keyboard) in the hidden input while pressing keys.
-for (const el of [bar, fkeys]) {
-  el.addEventListener("touchstart", (e) => { if (e.target !== kbBtn) e.preventDefault(); }, { passive: false });
-  el.addEventListener("mousedown", (e) => e.preventDefault());
-}
+// ---- full keyboard ----------------------------------------------------------
+// [key name, label, shifted label, width]
+const F_ROW = [["ESC", "Esc"], ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, `F${i + 1}`])];
+const letters = (s) => [...s].map((c) => [c.toUpperCase(), c, c.toUpperCase()]);
+const ROWS = [
+  F_ROW,
+  [["GRAVE", "`", "~"], ["1", "1", "!"], ["2", "2", "@"], ["3", "3", "#"], ["4", "4", "$"], ["5", "5", "%"],
+   ["6", "6", "^"], ["7", "7", "&"], ["8", "8", "*"], ["9", "9", "("], ["0", "0", ")"],
+   ["MINUS", "-", "_"], ["EQUAL", "=", "+"], ["BACKSPACE", "⌫", null, 1.5]],
+  [["TAB", "Tab", null, 1.5], ...letters("qwertyuiop"),
+   ["LEFTBRACE", "[", "{"], ["RIGHTBRACE", "]", "}"], ["BACKSLASH", "\\", "|"]],
+  [["CAPSLOCK", "Caps", null, 1.75], ...letters("asdfghjkl"),
+   ["SEMICOLON", ";", ":"], ["APOSTROPHE", "'", "\""], ["ENTER", "Enter", null, 1.75]],
+  [["SHIFT", "Shift", null, 2.25], ...letters("zxcvbnm"),
+   ["COMMA", ",", "<"], ["DOT", ".", ">"], ["SLASH", "/", "?"], ["SHIFT", "Shift", null, 2.25]],
+  [["CTRL", "Ctrl", null, 1.25], ["SUPER", "❖", null, 1.25], ["ALT", "Alt", null, 1.25],
+   ["SPACE", "", null, 5.5], ["LEFT", "←"], ["UP", "↑"], ["DOWN", "↓"], ["RIGHT", "→"], ["DELETE", "Del", null, 1.25]],
+];
+const MOD_ORDER = ["CTRL", "ALT", "SUPER", "SHIFT"];
+const mods = new Set();        // sticky modifiers: apply to the next key, then release
 
-kbBtn.addEventListener("click", () => {
+const kbd = document.getElementById("kbd");
+ROWS.forEach((row, r) => {
+  const div = document.createElement("div");
+  div.className = r === 0 ? "row f" : "row";
+  for (const [key, label, shifted, w] of row) {
+    const b = document.createElement("button");
+    b.dataset.key = key;
+    b.textContent = label;
+    if (shifted) { b.dataset.l = label; b.dataset.s = shifted; }
+    if (w) { b.style.flexGrow = w; b.classList.add("wide"); }
+    if (MOD_ORDER.includes(key)) b.classList.add("mod");
+    div.appendChild(b);
+  }
+  kbd.appendChild(div);
+});
+
+function refreshMods() {
+  for (const b of kbd.querySelectorAll(".mod")) b.classList.toggle("on", mods.has(b.dataset.key));
+  const shift = mods.has("SHIFT");
+  for (const b of kbd.querySelectorAll("[data-s]")) b.textContent = shift ? b.dataset.s : b.dataset.l;
+}
+function pressKey(key) {
+  if (MOD_ORDER.includes(key)) {
+    if (mods.has(key)) mods.delete(key); else mods.add(key);
+  } else {
+    const m = MOD_ORDER.filter((k) => mods.has(k));
+    send(m.length ? { t: "k", k: key, m } : { t: "k", k: key });
+    mods.clear();
+  }
+  refreshMods();
+}
+kbd.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  e.preventDefault();
+  pressKey(b.dataset.key);
+});
+
+// ---- toolbar ------------------------------------------------------------------
+const dock = document.getElementById("dock");
+const toggle = document.getElementById("toggle");
+const typeBtn = document.getElementById("type");
+const kbin = document.getElementById("kbin");
+const QUICK = {
+  copy: { t: "k", k: "C", m: ["CTRL"] },
+  paste: { t: "k", k: "V", m: ["CTRL"] },
+  prtsc: { t: "k", k: "SYSRQ" },
+};
+for (const [id, msg] of Object.entries(QUICK)) {
+  document.getElementById(id).addEventListener("pointerdown", (e) => { e.preventDefault(); send(msg); });
+}
+toggle.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  kbd.hidden = !kbd.hidden;
+  document.body.classList.toggle("kbd-open", !kbd.hidden);
+  toggle.setAttribute("aria-label", kbd.hidden ? "Show keyboard" : "Hide keyboard");
+});
+// Keep focus (and the phone keyboard, if open) while pressing our keys.
+dock.addEventListener("touchstart", (e) => { if (e.target !== typeBtn) e.preventDefault(); }, { passive: false });
+dock.addEventListener("mousedown", (e) => { if (e.target !== typeBtn) e.preventDefault(); });
+
+// The ⌨ button opens the phone's own keyboard (autocorrect, swipe typing).
+typeBtn.addEventListener("click", () => {
   if (document.activeElement === kbin) kbin.blur(); else { resetInput(); kbin.focus(); }
 });
-kbin.addEventListener("focus", () => kbBtn.classList.add("on"));
-kbin.addEventListener("blur", () => { kbBtn.classList.remove("on"); resetInput(); });
+kbin.addEventListener("focus", () => typeBtn.classList.add("on"));
+kbin.addEventListener("blur", () => { typeBtn.classList.remove("on"); resetInput(); });
 
-// ---- typing: diff the hidden input so autocorrect / swipe typing work ------
+// ---- typing with the phone keyboard: diff the hidden input ------------------
 function diffText(prev, next) {
   let i = 0;
   while (i < prev.length && i < next.length && prev[i] === next[i]) i++;

@@ -33,12 +33,60 @@ const { chromium, devices } = require('playwright');
     for (let i = 1; i <= 10; i++) { await touch('touchMove', [[150, 300 - i * 10], [200, 300 - i * 10]]); await frame(); }
     await touch('touchEnd', []);
   } else if (scenario === 'esc') {
-    await page.locator('[data-key="ESC"]').tap();
+    await page.locator('#toggle').tap();
+    await page.locator('#kbd [data-key="ESC"]').tap();
   } else if (scenario === 'type') {
-    await page.locator('#kb').tap();
+    await page.locator('#type').tap();
     await page.keyboard.type('Hi');
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Enter');
+  } else if (scenario === 'tools') {
+    result = {
+      ids: await page.$$eval('#tools button', (bs) => bs.map((b) => b.id)),
+      kbdHidden: await page.locator('#kbd').isHidden(),
+    };
+  } else if (scenario === 'quick') {
+    for (const id of ['copy', 'paste', 'prtsc']) await page.locator('#' + id).tap();
+  } else if (scenario === 'fkeys') {
+    await page.locator('#toggle').tap();
+    const firstRow = await page.$$eval('#kbd .row:first-child button', (bs) => bs.map((b) => b.dataset.key));
+    const toolsAboveKbd = await page.evaluate(() =>
+      document.getElementById('tools').getBoundingClientRect().bottom <= document.getElementById('kbd').getBoundingClientRect().top + 1);
+    await page.locator('#kbd [data-key="F5"]').tap();
+    await page.locator('#kbd [data-key="F12"]').tap();
+    await page.locator('#toggle').tap();
+    result = { firstRow, toolsAboveKbd, hiddenAfter: await page.locator('#kbd').isHidden() };
+  } else if (scenario === 'sticky') {
+    await page.locator('#toggle').tap();
+    const k = (name) => page.locator(`#kbd [data-key="${name}"]`).first().tap();
+    await k('SHIFT'); await k('A'); await k('A'); await k('CTRL'); await k('Z');
+  } else if (scenario === 'tapopen') {
+    await page.locator('#toggle').tap();
+    const r = await page.locator('#pad').boundingBox();
+    await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+  } else if (scenario === 'wheel') {
+    const r = await page.locator('#wheel').boundingBox();
+    const x = r.x + r.width / 2, y = r.y + 10;
+    await touch('touchStart', [[x, y]]);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', [[x, y + i * 10]]); await frame(); }
+    await touch('touchEnd', []);
+  } else if (scenario === 'cornerdrag' || scenario === 'cornerright') {
+    const r = await page.locator('#pad').boundingBox();
+    const corner = scenario === 'cornerdrag' ? [r.x + 15, r.y + r.height - 15] : [r.x + r.width - 15, r.y + r.height - 15];
+    const mid = [r.x + r.width / 2, r.y + r.height / 2];
+    await touch('touchStart', [corner]);
+    const glow = await page.evaluate(() => document.querySelectorAll('.corner.on').length);
+    await touch('touchStart', [corner, mid]);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', [corner, [mid[0] + i * 5, mid[1]]]); await frame(); }
+    await touch('touchEnd', [corner]);
+    await touch('touchEnd', []);
+    result = { glow };
+  } else if (scenario === 'theme') {
+    const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await page.emulateMedia({ colorScheme: 'light' });
+    const light = await bg();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    result = { light, dark: await bg() };
   } else if (scenario === 'install') {
     const errs = await cdp.send('Page.getInstallabilityErrors');
     const man = await cdp.send('Page.getAppManifest');

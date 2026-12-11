@@ -27,6 +27,7 @@ def test_install_places_files_and_enables_service(tmp_path):
     assert (share / "uninstall.sh").exists()
     unit = (tmp_path / ".config/systemd/user/steam-remote.service").read_text()
     assert "--port 8765" in unit and "Nice=10" in unit and "@PORT@" not in unit
+    assert "--auto-update" in unit
     assert "--user enable steam-remote.service" in calls
     assert "--user restart steam-remote.service" in calls
     token = (tmp_path / ".config/steam-remote/token").read_text().strip()
@@ -55,11 +56,14 @@ def test_get_script_downloads_and_installs(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     os.environ["STEAM_REMOTE_URL"] = f"file://{tarball}"
+    os.environ["STEAM_REMOTE_SHA"] = "a" * 40
     try:
         out, calls = run("get.sh", home)
     finally:
-        del os.environ["STEAM_REMOTE_URL"]
+        del os.environ["STEAM_REMOTE_URL"], os.environ["STEAM_REMOTE_SHA"]
     assert out.returncode == 0, out.stderr
     assert (home / ".local/share/steam-remote/web/index.html").exists()
     assert "--user restart steam-remote.service" in calls
     assert ":8765/?k=" in out.stdout
+    # remembers which GitHub version is installed, for the auto-updater
+    assert (home / ".local/share/steam-remote/VERSION").read_text().strip() == "a" * 40

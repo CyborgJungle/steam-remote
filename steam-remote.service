@@ -2,7 +2,7 @@
 Description=Steam Remote (phone touchpad + keyboard)
 
 [Service]
-ExecStart=/usr/bin/python3 %h/.local/share/steam-remote/steam_remote.py --port @PORT@
+ExecStart=/usr/bin/python3 %h/.local/share/steam-remote/steam_remote.py --port @PORT@ --auto-update
 Restart=on-failure
 RestartSec=3
 # Stay out of the way of games: lowest-priority CPU and disk.
