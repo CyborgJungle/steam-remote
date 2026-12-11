@@ -38,6 +38,12 @@
     box-shadow:var(--shadow); }
   #hint { color:var(--dim); font-size:13px; text-align:center; line-height:1.8; pointer-events:none;
     transition:opacity .4s; padding:0 56px; }
+  #status { position:absolute; top:0; right:0; bottom:0; left:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:6px; padding:0 40px; text-align:center;
+    color:var(--dim); font-size:14px; line-height:1.5; pointer-events:none; }
+  #status b { color:var(--fg); font-size:17px; font-weight:600; }
+  #status[hidden] { display:none; }
+  body.offline #hint { visibility:hidden; }
   #hint .ico { width:.62em; height:1.25em; vertical-align:-.3em; fill:none; stroke:currentColor;
     stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
   #dot { position:absolute; top:14px; left:14px; width:8px; height:8px; border-radius:50%;
@@ -113,6 +119,7 @@
 <body>
 <div id="pad">
   <div id="dot"></div>
+  <div id="status" hidden><b>Not connected</b>Is your Steam Machine on and awake?<br>Trying again…</div>
   <div id="hint">drag = move · tap = click<br>2 fingers: tap = right click<br>2 fingers: drag = scroll<br>hold L / R = hold mouse button<br><svg class="ico" viewBox="0 0 10 20" aria-hidden="true"><path d="M2 5l3-3 3 3M5 2.5v15M2 15l3 3 3-3"/></svg> = scroll</div>
   <div id="wheel" class="zone" aria-label="Scroll area"><svg class="arrow" viewBox="0 0 14 9"><path d="M1.5 7.5l5.5-6 5.5 6"/></svg><span class="line"></span><svg class="arrow" viewBox="0 0 14 9"><path d="M1.5 1.5l5.5 6 5.5-6"/></svg></div>
   <div id="zl" class="zone corner left" aria-label="Left button"><span>L</span></div>
@@ -143,24 +150,48 @@ const VERSION = "__VERSION__"; // filled in by the server
 const params = new URLSearchParams(location.search);
 const token = params.get("k") || localStorage.getItem("k");
 const dot = document.getElementById("dot");
-let ws = null, retry = null;
+let ws = null, retry = null, noticeTimer = null;
+const statusBox = document.getElementById("status");
+
+// "Not connected" notice: only after a short grace period, so a normal connect
+// (or a quick reconnect) never flashes it.
+function notConnected() {
+  if (noticeTimer || !statusBox.hidden) return;
+  noticeTimer = setTimeout(() => {
+    noticeTimer = null;
+    statusBox.hidden = false;
+    document.body.classList.add("offline");
+  }, 1500);
+}
+function connected() {
+  clearTimeout(noticeTimer); noticeTimer = null;
+  statusBox.hidden = true;
+  document.body.classList.remove("offline");
+  dot.classList.add("on");
+}
 
 function connect() {
   clearTimeout(retry); retry = null;
   if (document.hidden || (ws && ws.readyState <= 1)) return;
-  ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(token)}`);
-  ws.onopen = () => dot.classList.add("on");
-  ws.onmessage = (e) => {
+  const sock = ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(token)}`);
+  notConnected();
+  // A sleeping Steam Machine doesn't answer at all: give up after 4 s and try again,
+  // so the app reconnects soon after it wakes up.
+  setTimeout(() => { if (sock.readyState === 0) sock.close(); }, 4000);
+  sock.onopen = connected;
+  sock.onmessage = (e) => {
     // The Steam Machine has a newer page than this one: reload once to update.
+    // The page is kept by the phone, so fetch the new one into its cache first.
     const v = JSON.parse(e.data).v;
     if (v && v !== VERSION && sessionStorage.getItem("reloadedFor") !== v) {
       sessionStorage.setItem("reloadedFor", v);
-      location.reload();
+      fetch(location.href, { cache: "reload" }).catch(() => {}).finally(() => location.reload());
     }
   };
-  ws.onclose = () => {
+  sock.onclose = () => {
+    if (ws !== sock) return;
     dot.classList.remove("on"); ws = null;
-    if (!document.hidden) retry = setTimeout(connect, 1000);
+    if (!document.hidden) { notConnected(); retry = setTimeout(connect, 1000); }
   };
 }
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
@@ -172,7 +203,8 @@ if (!token) {
   connect();
   // Close while the phone screen is off / app hidden: the server then removes its device.
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { clearTimeout(retry); if (ws) ws.close(); } else connect();
+    if (document.hidden) { clearTimeout(retry); clearTimeout(noticeTimer); noticeTimer = null; if (ws) ws.close(); }
+    else connect();
   });
 }
 

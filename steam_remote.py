@@ -380,9 +380,14 @@ class Server:
             await self._respond(writer, 404, b"not found")
             return
         body = (self.web_dir / entry[0]).read_bytes()
+        cache = "no-cache"
         if entry[0] == "index.html":
             body = body.replace(b"__VERSION__", self.version.encode())
-        await self._respond(writer, 200, body, entry[1], "Cache-Control: no-cache\r\n")
+            # The phone may keep the page, so the app still opens (and says "not
+            # connected") while the Steam Machine is off or asleep. A newer page is
+            # picked up through the version check on the WebSocket.
+            cache = "max-age=31536000"
+        await self._respond(writer, 200, body, entry[1], f"Cache-Control: {cache}\r\n")
 
     async def _websocket(self, reader, writer, url, headers):
         token = parse_qs(url.query).get("k", [""])[0]

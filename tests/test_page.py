@@ -126,6 +126,12 @@ def test_stale_page_reloads_itself(server):
     assert res == {"loads": 2, "version": "newer-page"}
 
 
+def test_opens_and_says_not_connected_when_steam_machine_is_off(server):
+    _, res = scenario(server, "offline")
+    assert res == {"whileConnected": False, "opened": True, "shownWhenOff": True,
+                   "mentionsSteamMachine": True, "recovered": True, "shownAfterRecovery": False}
+
+
 def test_current_page_does_not_reload(server):
     _, res = scenario(server, "fresh")
     assert res == {"loads": 1, "version": server.version}

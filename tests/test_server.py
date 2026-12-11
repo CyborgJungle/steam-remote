@@ -210,6 +210,20 @@ def test_static_files(tmp_path):
     run(go())
 
 
+def test_page_may_be_kept_by_the_phone(tmp_path):
+    # The phone keeps the page, so the app still opens (and says "not connected")
+    # while the Steam Machine is off or asleep. Updates come via the version check.
+    async def go():
+        srv = await start(tmp_path)
+        page = await http_get(srv.port, "/?k=abc")
+        head = page.split(b"\r\n\r\n", 1)[0].decode().lower()
+        assert "cache-control: max-age=" in head
+        max_age = int(head.split("max-age=", 1)[1].split()[0].split(",")[0])
+        assert max_age >= 30 * 24 * 3600
+        srv.close()
+    run(go())
+
+
 def test_load_or_create_token(tmp_path):
     f = tmp_path / "cfg" / "token"
     t1 = sr.load_or_create_token(f)

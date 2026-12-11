@@ -135,6 +135,9 @@ sends Ctrl+V, which a terminal shows as `^`.
 - **The page won't load:** check that the phone and the Steam Machine are on the same Wi‑Fi. If the
   Steam Machine's IP changed, show the link again (above). To stop that happening, give it a
   fixed IP in your router's settings ("DHCP reservation").
+- **"Not connected":** the Steam Machine is off, asleep or on another network. Wake it up
+  (power button or a controller button) and the app connects by itself within a few seconds.
+  The app still opens while the Steam Machine is off, because your phone keeps a copy of it.
 - **Pointer too fast or too slow:** on the Steam Machine, open **System Settings → Mouse & Touchpad**
   and change the pointer speed. The phone uses that setting too.
 - **Is it running?**

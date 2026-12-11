@@ -224,6 +224,33 @@ const { chromium, devices } = require('playwright');
     result = { hiddenBefore, hiddenAfter, count };
   } else if (scenario === 'barkeys') {
     for (const k of ['ENTER', 'BACKSPACE', 'LEFT', 'RIGHT', 'SUPER']) await page.locator(`#bar [data-key="${k}"]`).tap();
+  } else if (scenario === 'offline') {
+    // Connected first: no notice.
+    const notice = () => page.evaluate(() => {
+      const s = document.getElementById('status');
+      return !!s && !s.hidden && getComputedStyle(s).display !== 'none';
+    });
+    await page.waitForTimeout(1800);
+    const whileConnected = await notice();
+    // Steam Machine off / asleep: reopen the app with no way to reach it.
+    await ctx.setOffline(true);
+    let opened = true;
+    try { await page.goto(url, { timeout: 5000 }); } catch (e) { opened = false; }
+    let shownWhenOff = false;
+    if (opened) {
+      await page.waitForSelector('#status:not([hidden])', { timeout: 5000 }).catch(() => {});
+      shownWhenOff = await notice();
+    }
+    const text = opened ? await page.evaluate(() => document.getElementById('status')?.innerText || '') : '';
+    // Steam Machine back: connects again by itself and the notice goes away.
+    await ctx.setOffline(false);
+    let recovered = false;
+    if (opened) {
+      recovered = await page.waitForSelector('#dot.on', { timeout: 8000 }).then(() => true, () => false);
+      await page.waitForTimeout(200);
+    }
+    result = { whileConnected, opened, shownWhenOff, mentionsSteamMachine: /steam machine/i.test(text),
+               recovered, shownAfterRecovery: opened ? await notice() : null };
   } else if (scenario === 'stale' || scenario === 'fresh') {
     if (scenario === 'stale') {
       // Tell pytest we're loaded; it "updates" the Steam Machine, then we drop the connection.
