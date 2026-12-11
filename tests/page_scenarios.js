@@ -1,5 +1,5 @@
 // Drives web/index.html in a mobile Chromium. Usage: node page_scenarios.js <url> <scenario>
-// Prints a JSON result line (used by the "diff" scenario); events are checked by pytest.
+// Prints a JSON result line (some scenarios report data); input events are checked by pytest.
 const { chromium, devices } = require('playwright');
 
 (async () => {
@@ -7,6 +7,7 @@ const { chromium, devices } = require('playwright');
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const page = await ctx.newPage();
+  page.setDefaultTimeout(5000);
   page.on('pageerror', (e) => { console.error('PAGEERROR', e.message); process.exitCode = 3; });
   let loads = 0;
   page.on('load', () => { loads++; });
@@ -33,33 +34,61 @@ const { chromium, devices } = require('playwright');
     for (let i = 1; i <= 10; i++) { await touch('touchMove', [[150, 300 - i * 10], [200, 300 - i * 10]]); await frame(); }
     await touch('touchEnd', []);
   } else if (scenario === 'esc') {
-    await page.locator('#toggle').tap();
-    await page.locator('#kbd [data-key="ESC"]').tap();
-  } else if (scenario === 'type') {
-    await page.locator('#type').tap();
-    await page.keyboard.type('Hi');
-    await page.keyboard.press('Backspace');
-    await page.keyboard.press('Enter');
+    await page.locator('#esc').tap();
   } else if (scenario === 'tools') {
     result = {
       ids: await page.$$eval('#tools button', (bs) => bs.map((b) => b.id)),
       kbdHidden: await page.locator('#kbd').isHidden(),
     };
   } else if (scenario === 'quick') {
-    for (const id of ['copy', 'paste', 'prtsc']) await page.locator('#' + id).tap();
-  } else if (scenario === 'fkeys') {
+    for (const id of ['copy', 'paste', 'esc']) await page.locator('#' + id).tap();
+  } else if (scenario === 'layouts') {
+    // Row sizes and narrowest key, in simple and in full mode.
+    const measure = () => page.$$eval('#kbd .row', (rows) => rows.map((r) => {
+      const keys = [...r.querySelectorAll('button')];
+      return { n: keys.length, min: Math.min(...keys.map((b) => b.getBoundingClientRect().width)),
+               labels: keys.map((b) => b.dataset.label) };
+    }));
     await page.locator('#toggle').tap();
-    const firstRow = await page.$$eval('#kbd .row:first-child button', (bs) => bs.map((b) => b.dataset.key));
+    const simple = await measure();
+    await page.locator('#full').tap();
+    const full = await measure();
     const toolsAboveKbd = await page.evaluate(() =>
       document.getElementById('tools').getBoundingClientRect().bottom <= document.getElementById('kbd').getBoundingClientRect().top + 1);
     await page.locator('#kbd [data-key="F5"]').tap();
     await page.locator('#kbd [data-key="F12"]').tap();
+    await page.locator('#full').tap();
+    const backToSimple = await page.locator('#kbd [data-key="F5"]').count();
     await page.locator('#toggle').tap();
-    result = { firstRow, toolsAboveKbd, hiddenAfter: await page.locator('#kbd').isHidden() };
+    result = { simple, full, toolsAboveKbd, backToSimple, hiddenAfter: await page.locator('#kbd').isHidden() };
+  } else if (scenario === 'symbols') {
+    await page.locator('#toggle').tap();
+    const lab = (l) => page.locator(`#kbd [data-label="${l.replace(/["\\]/g, '\\$&')}"]`).first().tap();
+    await page.locator('#kbd [data-page="n123"]').tap();
+    await lab('!'); await lab('7');
+    await page.locator('#kbd [data-page="sym"]').tap();
+    await lab('{'); await lab('\\');
+    await page.locator('#kbd [data-page="abc"]').first().tap();
+    await lab('a');
   } else if (scenario === 'sticky') {
     await page.locator('#toggle').tap();
     const k = (name) => page.locator(`#kbd [data-key="${name}"]`).first().tap();
     await k('SHIFT'); await k('A'); await k('A'); await k('CTRL'); await k('Z');
+  } else if (scenario === 'capslock') {
+    await page.locator('#toggle').tap();
+    const k = (name) => page.locator(`#kbd [data-key="${name}"]`).first().tap();
+    await k('SHIFT'); await k('SHIFT'); await k('A'); await k('B'); await k('SHIFT'); await k('C');
+  } else if (scenario === 'fullkeys') {
+    await page.locator('#toggle').tap();
+    await page.locator('#full').tap();
+    for (const key of ['TAB', 'ALT', 'SUPER', 'DELETE', 'LEFT', 'UP', 'DOWN', 'RIGHT']) {
+      await page.locator(`#kbd [data-key="${key}"]`).first().tap();
+    }
+  } else if (scenario === 'wheelpos') {
+    const p = await page.locator('#pad').boundingBox();
+    const w = await page.locator('#wheel').boundingBox();
+    const ridges = await page.evaluate(() => getComputedStyle(document.getElementById('wheel'), '::before').backgroundImage);
+    result = { fromRight: p.x + p.width - (w.x + w.width), fromTop: w.y - p.y, width: w.width, ridges };
   } else if (scenario === 'tapopen') {
     await page.locator('#toggle').tap();
     const r = await page.locator('#pad').boundingBox();
@@ -129,8 +158,6 @@ const { chromium, devices } = require('playwright');
     await page.waitForTimeout(2000);
     await page.waitForSelector('#dot.on');
     result = { loads, version: await page.evaluate(() => VERSION) };
-  } else if (scenario === 'diff') {
-    result = await page.evaluate(() => [diffText('helo', 'hello'), diffText('abc', 'abd'), diffText(' ', '')]);
   }
   await page.waitForTimeout(300);
   console.log(JSON.stringify(result));

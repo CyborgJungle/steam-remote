@@ -18,15 +18,13 @@
   :root {
     --bg:#0b0d10; --pad:#12151a; --key:#1f242b; --key2:#2a3038; --press:#3a424c;
     --fg:#d6dce3; --dim:#5a6470; --accent:#58a6ff; --shadow:none;
-    --glow:rgba(120,170,255,.07); --glow-on:rgba(120,170,255,.38);
-    --ridge:rgba(255,255,255,.16); --wheel:rgba(255,255,255,.035);
+    --glow:rgba(120,170,255,.17); --glow-on:rgba(120,170,255,.50);
   }
   @media (prefers-color-scheme: light) {
     :root {
       --bg:#e9ecf0; --pad:#ffffff; --key:#ffffff; --key2:#d3d8de; --press:#bfc6ce;
       --fg:#1f2328; --dim:#8b949e; --accent:#0969da; --shadow:0 1px 0 rgba(0,0,0,.22);
-      --glow:rgba(9,105,218,.07); --glow-on:rgba(9,105,218,.30);
-      --ridge:rgba(0,0,0,.16); --wheel:rgba(0,0,0,.035);
+      --glow:rgba(9,105,218,.13); --glow-on:rgba(9,105,218,.38);
     }
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -46,18 +44,16 @@
     background:var(--dim); opacity:.6; pointer-events:none; }
   #dot.on { background:#3fb950; opacity:1; }
 
-  /* scroll wheel, top right */
-  #wheel { position:absolute; top:10px; right:10px; width:38px; height:min(40%, 190px);
-    border-radius:19px; background:var(--wheel); overflow:hidden; transition:background .15s; }
-  #wheel::before { content:""; position:absolute; inset:0 11px;
-    background:repeating-linear-gradient(to bottom, var(--ridge) 0 2px, transparent 2px 11px);
-    background-position:0 var(--roll, 0px);
-    -webkit-mask:linear-gradient(transparent, #000 30%, #000 70%, transparent);
-            mask:linear-gradient(transparent, #000 30%, #000 70%, transparent); }
-  #wheel.on { background:var(--glow-on); }
+  /* scroll area, top right: same soft glow as the button corners */
+  #wheel { position:absolute; top:40px; right:26px; width:60px; height:min(42%, 210px);
+    border-radius:30px; overflow:hidden; }
+  #wheel::before, #wheel::after { content:""; position:absolute; inset:0; transition:opacity .18s; }
+  #wheel::before { background:radial-gradient(farthest-side, var(--glow) 55%, transparent 100%); }
+  #wheel::after  { background:radial-gradient(farthest-side, var(--glow-on) 55%, transparent 100%); opacity:0; }
+  #wheel.on::after { opacity:1; }
 
   /* left / right mouse button corners: a soft glow, no visible buttons */
-  .corner { position:absolute; bottom:0; width:120px; height:120px; }
+  .corner { position:absolute; bottom:0; width:130px; height:130px; }
   .corner::before, .corner::after { content:""; position:absolute; inset:0; transition:opacity .18s; }
   .corner.left::before  { background:radial-gradient(circle at 0 100%, var(--glow) 0, transparent 70%); }
   .corner.right::before { background:radial-gradient(circle at 100% 100%, var(--glow) 0, transparent 70%); }
@@ -76,22 +72,21 @@
   #toggle { width:56px; flex:none; display:flex; align-items:center; justify-content:center; }
   #toggle svg { width:20px; height:20px; transition:transform .2s; }
   body.kbd-open #toggle svg { transform:rotate(180deg); }
-  #type { width:56px; flex:none; font-size:20px !important; }
-  #type.on { background:var(--accent); color:#fff; }
 
   #kbd { display:flex; flex-direction:column; gap:6px; }
   #kbd[hidden] { display:none; }
   .row { display:flex; gap:4px; }
-  .row button { flex:1 1 0; min-width:0; height:40px; border:0; border-radius:7px; padding:0;
-    background:var(--key); color:var(--fg); font:inherit; font-size:16px; box-shadow:var(--shadow);
+  .row button { flex:1 1 0; min-width:0; height:44px; border:0; border-radius:8px; padding:0;
+    background:var(--key); color:var(--fg); font:inherit; font-size:19px; box-shadow:var(--shadow);
     touch-action:manipulation; overflow:hidden; white-space:nowrap; }
-  .row.f button { height:32px; font-size:12px; background:var(--key2); }
-  .row button.wide { background:var(--key2); font-size:13px; }
+  .row.f button { height:36px; font-size:14px; background:var(--key2); }
+  .row button.wide { background:var(--key2); font-size:15px; }
+  .row button.word { font-size:15px; }
+  .row button[data-key="SPACE"] { background:var(--key); color:var(--dim); font-size:14px; }
   .row button.mod.on { background:var(--accent); color:#fff; }
+  .row button.mod.lock { box-shadow:inset 0 -3px 0 #fff8; }
   #dock button:active { background:var(--press); }
 
-  #kbin { position:fixed; left:0; bottom:0; width:1px; height:1px; opacity:0; font-size:16px;
-    border:0; padding:0; caret-color:transparent; }
   #msg { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
     padding:32px; text-align:center; background:var(--bg); color:var(--fg); }
 </style>
@@ -99,7 +94,7 @@
 <body>
 <div id="pad">
   <div id="dot"></div>
-  <div id="hint">drag = move · tap = click<br>2 fingers: tap = right click<br>2 fingers: drag = scroll<br>hold a bottom corner = hold button<br>top right = scroll wheel</div>
+  <div id="hint">drag = move · tap = click<br>2 fingers: tap = right click<br>2 fingers: drag = scroll<br>hold a bottom corner = hold button<br>top right = scroll area</div>
   <div id="wheel" class="zone" aria-label="Scroll wheel"></div>
   <div id="zl" class="zone corner left" aria-label="Left button"></div>
   <div id="zr" class="zone corner right" aria-label="Right button"></div>
@@ -109,12 +104,10 @@
     <button id="toggle" aria-label="Show keyboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
     <button id="copy" class="grow">Copy</button>
     <button id="paste" class="grow">Paste</button>
-    <button id="prtsc" class="grow">PrtSc</button>
-    <button id="type" aria-label="Phone keyboard">⌨</button>
+    <button id="esc" class="grow">Esc</button>
   </div>
   <div id="kbd" hidden></div>
 </div>
-<input id="kbin" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter">
 <div id="msg">Open the link printed by install.sh on your Steam Machine.</div>
 <script>
 "use strict";
@@ -168,7 +161,7 @@ const pad = document.getElementById("pad");
 const hint = document.getElementById("hint");
 const wheel = document.getElementById("wheel");
 const acc = { mx: 0, my: 0, sx: 0, sy: 0 };
-let frameQueued = false, roll = 0;
+let frameQueued = false;
 const fingers = new Map();     // touch id -> { zone, x, y }
 let g = null;                  // touchpad gesture (fingers in the "pad" zone)
 let lastTap = { t: 0, x: 0, y: 0 };
@@ -221,8 +214,7 @@ pad.addEventListener("touchmove", (e) => {
     if (!f) continue;
     if (f.zone === "wheel") {
       const dy = t.clientY - f.y;
-      acc.sy -= dy * SCROLL;            // roll it like a mouse wheel: down = scroll down
-      roll += dy; wheel.style.setProperty("--roll", roll + "px");
+      acc.sy -= dy * SCROLL;            // like a mouse wheel: drag down = scroll down
       queue();
     }
     f.x = t.clientX; f.y = t.clientY;
@@ -273,74 +265,115 @@ function touchEnd(e) {
 pad.addEventListener("touchend", touchEnd, { passive: false });
 pad.addEventListener("touchcancel", touchEnd, { passive: false });
 
-// ---- full keyboard ----------------------------------------------------------
-// [key name, label, shifted label, width]
-const F_ROW = [["ESC", "Esc"], ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, `F${i + 1}`])];
-const letters = (s) => [...s].map((c) => [c.toUpperCase(), c, c.toUpperCase()]);
-const ROWS = [
-  F_ROW,
-  [["GRAVE", "`", "~"], ["1", "1", "!"], ["2", "2", "@"], ["3", "3", "#"], ["4", "4", "$"], ["5", "5", "%"],
-   ["6", "6", "^"], ["7", "7", "&"], ["8", "8", "*"], ["9", "9", "("], ["0", "0", ")"],
-   ["MINUS", "-", "_"], ["EQUAL", "=", "+"], ["BACKSPACE", "⌫", null, 1.5]],
-  [["TAB", "Tab", null, 1.5], ...letters("qwertyuiop"),
-   ["LEFTBRACE", "[", "{"], ["RIGHTBRACE", "]", "}"], ["BACKSLASH", "\\", "|"]],
-  [["CAPSLOCK", "Caps", null, 1.75], ...letters("asdfghjkl"),
-   ["SEMICOLON", ";", ":"], ["APOSTROPHE", "'", "\""], ["ENTER", "Enter", null, 1.75]],
-  [["SHIFT", "Shift", null, 2.25], ...letters("zxcvbnm"),
-   ["COMMA", ",", "<"], ["DOT", ".", ">"], ["SLASH", "/", "?"], ["SHIFT", "Shift", null, 2.25]],
-  [["CTRL", "Ctrl", null, 1.25], ["SUPER", "❖", null, 1.25], ["ALT", "Alt", null, 1.25],
-   ["SPACE", "", null, 5.5], ["LEFT", "←"], ["UP", "↑"], ["DOWN", "↓"], ["RIGHT", "→"], ["DELETE", "Del", null, 1.25]],
+// ---- keyboard -------------------------------------------------------------------
+// A phone-style keyboard (max 10 keys a row). "123" / "#+=" switch to numbers and
+// symbols like on iPhone/Android; "More" adds PC rows: F1-F12, Tab, Alt, ❖, Del, arrows.
+const L = (c) => ({ k: c.toUpperCase(), l: c, letter: true });
+const S = (l, k, shift = false) => ({ k, l, shift });
+const K = (k, l, w) => ({ k, l, w });
+const MOD = (k, l, w) => ({ k, l, w, mod: true });
+const PAGE = (to, l, w = 1.5) => ({ page: to, l, w });
+const BKSP = { k: "BACKSPACE", l: "⌫", w: 1.5 };
+const bottomRow = (to, l) => [PAGE(to, l), MOD("CTRL", "Ctrl", 1.25), K("SPACE", "space", 4.5),
+  K("ENTER", "⏎", 1.5), { full: true, w: 1.25 }];
+const PAGES = {
+  abc: [
+    [..."qwertyuiop"].map(L),
+    [..."asdfghjkl"].map(L),
+    [MOD("SHIFT", "⇧", 1.5), ...[..."zxcvbnm"].map(L), BKSP],
+    bottomRow("n123", "123"),
+  ],
+  n123: [
+    [..."1234567890"].map((d) => S(d, d)),
+    [S("-", "MINUS"), S("/", "SLASH"), S(":", "SEMICOLON", true), S(";", "SEMICOLON"), S("(", "9", true),
+     S(")", "0", true), S("$", "4", true), S("&", "7", true), S("@", "2", true), S("\"", "APOSTROPHE", true)],
+    [PAGE("sym", "#+="), S(".", "DOT"), S(",", "COMMA"), S("?", "SLASH", true), S("!", "1", true),
+     S("'", "APOSTROPHE"), BKSP],
+    bottomRow("abc", "ABC"),
+  ],
+  sym: [
+    [S("[", "LEFTBRACE"), S("]", "RIGHTBRACE"), S("{", "LEFTBRACE", true), S("}", "RIGHTBRACE", true),
+     S("#", "3", true), S("%", "5", true), S("^", "6", true), S("*", "8", true), S("+", "EQUAL", true), S("=", "EQUAL")],
+    [S("_", "MINUS", true), S("\\", "BACKSLASH"), S("|", "BACKSLASH", true), S("~", "GRAVE", true),
+     S("<", "COMMA", true), S(">", "DOT", true), S("`", "GRAVE")],
+    [PAGE("n123", "123"), S(".", "DOT"), S(",", "COMMA"), S("?", "SLASH", true), S("!", "1", true),
+     S("'", "APOSTROPHE"), BKSP],
+    bottomRow("abc", "ABC"),
+  ],
+};
+const FULL_ROWS = [
+  [1, 2, 3, 4, 5, 6].map((i) => K(`F${i}`, `F${i}`)),
+  [7, 8, 9, 10, 11, 12].map((i) => K(`F${i}`, `F${i}`)),
+  [K("TAB", "Tab", 1.25), MOD("ALT", "Alt", 1.25), MOD("SUPER", "❖"), K("DELETE", "Del"),
+   K("LEFT", "←"), K("UP", "↑"), K("DOWN", "↓"), K("RIGHT", "→")],
 ];
 const MOD_ORDER = ["CTRL", "ALT", "SUPER", "SHIFT"];
+const kb = { page: "abc", full: false, caps: false, lastShift: 0 };
 const mods = new Set();        // sticky modifiers: apply to the next key, then release
 
 const kbd = document.getElementById("kbd");
-ROWS.forEach((row, r) => {
-  const div = document.createElement("div");
-  div.className = r === 0 ? "row f" : "row";
-  for (const [key, label, shifted, w] of row) {
-    const b = document.createElement("button");
-    b.dataset.key = key;
-    b.textContent = label;
-    if (shifted) { b.dataset.l = label; b.dataset.s = shifted; }
-    if (w) { b.style.flexGrow = w; b.classList.add("wide"); }
-    if (MOD_ORDER.includes(key)) b.classList.add("mod");
-    div.appendChild(b);
-  }
-  kbd.appendChild(div);
-});
-
-function refreshMods() {
-  for (const b of kbd.querySelectorAll(".mod")) b.classList.toggle("on", mods.has(b.dataset.key));
-  const shift = mods.has("SHIFT");
-  for (const b of kbd.querySelectorAll("[data-s]")) b.textContent = shift ? b.dataset.s : b.dataset.l;
+function renderKbd() {
+  kbd.textContent = "";
+  const rows = (kb.full ? FULL_ROWS : []).concat(PAGES[kb.page]);
+  const upper = mods.has("SHIFT") || kb.caps;
+  rows.forEach((row, r) => {
+    const div = document.createElement("div");
+    div.className = kb.full && r < 2 ? "row f" : "row";
+    for (const d of row) {
+      const b = document.createElement("button");
+      const label = d.full ? (kb.full ? "Less" : "More") : (d.letter && upper ? d.l.toUpperCase() : d.l);
+      b.textContent = label;
+      b.dataset.label = d.full ? label : d.l;
+      if (d.k) b.dataset.key = d.k;
+      if (d.page) b.dataset.page = d.page;
+      if (d.full) b.id = "full";
+      if (d.w) { b.style.flexGrow = d.w; b.classList.add("wide"); }
+      if (label.length > 1 && !d.letter) b.classList.add("word");
+      if (d.mod) {
+        b.classList.add("mod");
+        b.classList.toggle("on", mods.has(d.k) || (d.k === "SHIFT" && kb.caps));
+        b.classList.toggle("lock", d.k === "SHIFT" && kb.caps);
+      }
+      b.def = d;
+      div.appendChild(b);
+    }
+    kbd.appendChild(div);
+  });
 }
-function pressKey(key) {
-  if (MOD_ORDER.includes(key)) {
-    if (mods.has(key)) mods.delete(key); else mods.add(key);
-  } else {
-    const m = MOD_ORDER.filter((k) => mods.has(k));
-    send(m.length ? { t: "k", k: key, m } : { t: "k", k: key });
-    mods.clear();
+
+function pressKey(d) {
+  if (d.page) { kb.page = d.page; return renderKbd(); }
+  if (d.full) { kb.full = !kb.full; return renderKbd(); }
+  if (d.k === "SHIFT") {          // tap = next key, quick double tap = caps lock
+    const now = performance.now();
+    if (kb.caps) { kb.caps = false; mods.delete("SHIFT"); }
+    else if (mods.has("SHIFT") && now - kb.lastShift < 400) { kb.caps = true; mods.delete("SHIFT"); }
+    else if (mods.has("SHIFT")) mods.delete("SHIFT");
+    else mods.add("SHIFT");
+    kb.lastShift = now;
+    return renderKbd();
   }
-  refreshMods();
+  if (d.mod) { if (mods.has(d.k)) mods.delete(d.k); else mods.add(d.k); return renderKbd(); }
+  const shift = d.shift || (d.letter && kb.caps);
+  const m = MOD_ORDER.filter((k) => mods.has(k) || (k === "SHIFT" && shift));
+  send(m.length ? { t: "k", k: d.k, m } : { t: "k", k: d.k });
+  if (mods.size) { mods.clear(); renderKbd(); }
 }
 kbd.addEventListener("pointerdown", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   e.preventDefault();
-  pressKey(b.dataset.key);
+  pressKey(b.def);
 });
+renderKbd();
 
 // ---- toolbar ------------------------------------------------------------------
 const dock = document.getElementById("dock");
 const toggle = document.getElementById("toggle");
-const typeBtn = document.getElementById("type");
-const kbin = document.getElementById("kbin");
 const QUICK = {
   copy: { t: "k", k: "C", m: ["CTRL"] },
   paste: { t: "k", k: "V", m: ["CTRL"] },
-  prtsc: { t: "k", k: "SYSRQ" },
+  esc: { t: "k", k: "ESC" },
 };
 for (const [id, msg] of Object.entries(QUICK)) {
   document.getElementById(id).addEventListener("pointerdown", (e) => { e.preventDefault(); send(msg); });
@@ -348,42 +381,13 @@ for (const [id, msg] of Object.entries(QUICK)) {
 toggle.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   kbd.hidden = !kbd.hidden;
+  if (kbd.hidden) { kb.page = "abc"; mods.clear(); kb.caps = false; renderKbd(); }
   document.body.classList.toggle("kbd-open", !kbd.hidden);
   toggle.setAttribute("aria-label", kbd.hidden ? "Show keyboard" : "Hide keyboard");
 });
-// Keep focus (and the phone keyboard, if open) while pressing our keys.
-dock.addEventListener("touchstart", (e) => { if (e.target !== typeBtn) e.preventDefault(); }, { passive: false });
-dock.addEventListener("mousedown", (e) => { if (e.target !== typeBtn) e.preventDefault(); });
-
-// The ⌨ button opens the phone's own keyboard (autocorrect, swipe typing).
-typeBtn.addEventListener("click", () => {
-  if (document.activeElement === kbin) kbin.blur(); else { resetInput(); kbin.focus(); }
-});
-kbin.addEventListener("focus", () => typeBtn.classList.add("on"));
-kbin.addEventListener("blur", () => { typeBtn.classList.remove("on"); resetInput(); });
-
-// ---- typing with the phone keyboard: diff the hidden input ------------------
-function diffText(prev, next) {
-  let i = 0;
-  while (i < prev.length && i < next.length && prev[i] === next[i]) i++;
-  return { back: prev.length - i, add: next.slice(i) };
-}
-let prevVal = SENTINEL, composing = false;
-function resetInput() { kbin.value = SENTINEL; prevVal = SENTINEL; }
-
-kbin.addEventListener("compositionstart", () => { composing = true; });
-kbin.addEventListener("compositionend", () => { composing = false; });
-kbin.addEventListener("input", () => {
-  const { back, add } = diffText(prevVal, kbin.value);
-  for (let i = 0; i < back; i++) send({ t: "k", k: "BACKSPACE" });
-  for (let i = 0; i < add.length; i += 200) send({ t: "txt", s: add.slice(i, i + 200) });
-  prevVal = kbin.value;
-  if (!composing && (kbin.value === "" || kbin.value.length > 64)) resetInput();
-});
-kbin.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); send({ t: "k", k: "ENTER" }); resetInput(); }
-});
-resetInput();
+// No text selection, zooming or long-press menus on the keys.
+dock.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+dock.addEventListener("mousedown", (e) => e.preventDefault());
 </script>
 </body>
 </html>

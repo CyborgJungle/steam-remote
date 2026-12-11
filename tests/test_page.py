@@ -83,18 +83,6 @@ def test_two_finger_drag_scrolls(server):
     assert downs(ev) == []
 
 
-
-def test_typing(server):
-    ev, _ = scenario(server, "type")
-    # H = shift + 35, i = 23, then Backspace (14), Enter (28)
-    assert downs(ev) == [42, 35, 23, 14, 28]
-
-
-def test_diff_text(server):
-    _, res = scenario(server, "diff")
-    assert res == [{"back": 1, "add": "lo"}, {"back": 1, "add": "d"}, {"back": 1, "add": ""}]
-
-
 def test_installable_as_web_app(server):
     _, res = scenario(server, "install")
     assert res["errors"] == []          # Chrome: nothing blocks "Install app"
@@ -131,35 +119,6 @@ def test_current_page_does_not_reload(server):
     assert res == {"loads": 1, "version": server.version}
 
 
-
-def test_esc_key(server):
-    ev, _ = scenario(server, "esc")
-    assert downs(ev) == [1]
-
-
-def test_collapsed_shows_toggle_and_quick_buttons(server):
-    _, res = scenario(server, "tools")
-    assert res == {"ids": ["toggle", "copy", "paste", "prtsc", "type"], "kbdHidden": True}
-
-
-def test_quick_buttons(server):
-    ev, _ = scenario(server, "quick")
-    assert downs(ev) == [29, 46, 29, 47, 99]  # Ctrl+C, Ctrl+V, PrintScreen
-
-
-def test_keyboard_has_f_row_on_top_and_collapses(server):
-    ev, res = scenario(server, "fkeys")
-    assert res["firstRow"] == ["ESC"] + [f"F{i}" for i in range(1, 13)]
-    assert res["toolsAboveKbd"] is True
-    assert res["hiddenAfter"] is True
-    assert downs(ev) == [63, 88]
-
-
-def test_sticky_shift_and_ctrl_apply_to_next_key_only(server):
-    ev, _ = scenario(server, "sticky")
-    assert downs(ev) == [42, 30, 30, 29, 44]  # Shift+A, a, Ctrl+Z
-
-
 def test_touchpad_works_with_keyboard_open(server):
     ev, _ = scenario(server, "tapopen")
     assert downs(ev) == [sr.BTN_LEFT]
@@ -194,3 +153,65 @@ def test_follows_phone_light_and_dark_mode(server):
     assert res["light"] != res["dark"]
     rgb = [int(x) for x in res["light"][4:-1].split(",")[:3]]
     assert sum(rgb) > 600  # light background in light mode
+
+
+
+def test_collapsed_shows_toggle_copy_paste_esc(server):
+    _, res = scenario(server, "tools")
+    assert res == {"ids": ["toggle", "copy", "paste", "esc"], "kbdHidden": True}
+
+
+def test_quick_buttons(server):
+    ev, _ = scenario(server, "quick")
+    assert downs(ev) == [29, 46, 29, 47, 1]  # Ctrl+C, Ctrl+V, Esc
+
+
+def test_esc_button(server):
+    ev, _ = scenario(server, "esc")
+    assert downs(ev) == [1]
+
+
+def test_simple_and_full_layouts_are_not_cramped(server):
+    ev, res = scenario(server, "layouts")
+    simple, full = res["simple"], res["full"]
+    # simple: a phone-style keyboard, qwerty on top, no F-keys
+    assert simple[0]["labels"] == list("qwertyuiop")
+    assert not any(l and l.startswith("F") and l[1:].isdigit() for r in simple for l in r["labels"])
+    # full: F1-F12 in two rows on top, then the simple rows
+    assert full[0]["labels"] == [f"F{i}" for i in range(1, 7)]
+    assert full[1]["labels"] == [f"F{i}" for i in range(7, 13)]
+    for rows in (simple, full):
+        assert max(r["n"] for r in rows) <= 10
+        assert min(r["min"] for r in rows) >= 30  # px on a 412 px wide phone
+    assert res["toolsAboveKbd"] is True
+    assert res["backToSimple"] == 0 and res["hiddenAfter"] is True
+    assert downs(ev) == [63, 88]  # F5, F12
+
+
+def test_number_and_symbol_pages(server):
+    ev, _ = scenario(server, "symbols")
+    # ! = Shift+1, 7, { = Shift+[, backslash, then back to letters: a
+    assert downs(ev) == [42, 2, 8, 42, 26, 43, 30]
+
+
+def test_sticky_shift_and_ctrl_apply_to_next_key_only(server):
+    ev, _ = scenario(server, "sticky")
+    assert downs(ev) == [42, 30, 30, 29, 44]  # Shift+A, a, Ctrl+Z
+
+
+def test_double_tap_shift_is_caps_lock(server):
+    ev, _ = scenario(server, "capslock")
+    assert downs(ev) == [42, 30, 42, 48, 46]  # A, B, then shift off: c
+
+
+def test_full_mode_pc_keys(server):
+    ev, _ = scenario(server, "fullkeys")
+    assert downs(ev) == [15, 56, 125, 111, 105, 103, 108, 106]
+
+
+def test_scroll_wheel_sits_a_bit_in_from_the_edge(server):
+    _, res = scenario(server, "wheelpos")
+    assert 18 <= res["fromRight"] <= 40
+    assert 24 <= res["fromTop"] <= 80
+    assert res["width"] >= 52              # wide enough to scroll comfortably
+    assert "repeating" not in res["ridges"]  # a plain glowing area, no animated wheel

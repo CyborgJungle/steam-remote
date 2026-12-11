@@ -4,7 +4,7 @@ Use your phone as a **touchpad and keyboard** for your Steam Machine in desktop 
 It runs in your phone's browser and saves to your home screen like an app.
 There's no app store app to install.
 
-<img src="docs/screenshot.png" alt="Steam Remote on a phone: touchpad with scroll wheel, full keyboard with F-keys, copy/paste/print-screen buttons" width="300">
+<img src="docs/screenshot.png" alt="Steam Remote on a phone: touchpad with scroll area, phone-style keyboard, copy/paste/Esc buttons" width="300">
 
 - **Smooth:** a live connection with low lag, and the pointer moves at the phone screen's own rate.
 - **Light:** one small Python program using only Python's built-in libraries, with nothing extra to install.
@@ -95,19 +95,20 @@ curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.
 | tap, then touch again and drag | click-and-drag / select text |
 | hold the **bottom-left** corner | hold the left button. Move with another finger to drag items |
 | hold the **bottom-right** corner | hold the right button |
-| the strip in the **top-right** | scroll wheel: roll it down to scroll down |
+| the area in the **top-right** | scroll: drag down to scroll down, like a mouse wheel |
 
 | Buttons at the bottom | |
 |---|---|
-| ⌃ / ⌄ | open / close the full keyboard |
+| ⌃ / ⌄ | open / close the keyboard |
 | Copy, Paste | Ctrl+C, Ctrl+V |
-| PrtSc | Print Screen (screenshot) |
-| ⌨ | the phone's own keyboard, for typing with autocorrect and swipe |
+| Esc | Escape |
 
-The **full keyboard** has Esc and F1–F12 on top, then a normal PC layout with Tab, Caps,
-Shift, Ctrl, ❖ (Super, opens the app menu), Alt, arrows and Del. Shift, Ctrl, Alt and ❖
-apply to the next key you tap, so for Ctrl+Z tap **Ctrl**, then **z**. The touchpad keeps
-working while the keyboard is open.
+The **keyboard** looks like your phone's: letters, with **123** and **#+=** for numbers and
+symbols. **⇧** capitalises the next letter. Tap it twice quickly for caps lock.
+**Ctrl** applies to the next key, so for Ctrl+Z tap **Ctrl**, then **z**.
+
+Tap **More** for the PC keys: F1–F12, Tab, Alt, ❖ (Super, opens the app menu), Del and
+the arrow keys. **Less** hides them again. The touchpad keeps working while the keyboard is open.
 
 In Konsole, copy and paste are Ctrl+Shift+C / Ctrl+Shift+V: use the keyboard for those.
 
