@@ -156,9 +156,13 @@ def test_follows_phone_light_and_dark_mode(server):
 
 
 
-def test_collapsed_shows_toggle_copy_paste_esc(server):
+def test_toolbar_buttons(server):
     _, res = scenario(server, "tools")
-    assert res == {"ids": ["toggle", "copy", "paste", "esc"], "kbdHidden": True}
+    assert res["closed"] == ["toggle", "copy", "paste", "esc"]
+    assert res["kbdHidden"] is True
+    assert res["open"] == ["toggle", "full", "copy", "paste", "esc"]
+    assert res["fullNextToToggle"] is True
+    assert res["maxQuickWidth"] <= 72  # compact quick buttons
 
 
 def test_quick_buttons(server):
@@ -184,6 +188,11 @@ def test_simple_and_full_layouts_are_not_cramped(server):
         assert max(r["n"] for r in rows) <= 10
         assert min(r["min"] for r in rows) >= 30  # px on a 412 px wide phone
     assert res["toolsAboveKbd"] is True
+    # More/Less is the circle next to the arrow now, not a key in the bottom row
+    assert simple[-1]["labels"] == ["123", "Ctrl", "space", "⏎"]
+    assert res["circleSimple"] == {"pressed": "false", "fill": "none"}   # empty circle
+    assert res["circleFull"]["pressed"] == "true"
+    assert res["circleFull"]["fill"] != "none"                           # filled circle
     assert res["backToSimple"] == 0 and res["hiddenAfter"] is True
     assert downs(ev) == [63, 88]  # F5, F12
 

@@ -68,7 +68,13 @@
   #tools { display:flex; gap:6px; padding:0 2px 6px; }
   #tools button { height:40px; border:0; border-radius:12px; background:var(--key2); color:var(--fg);
     font:inherit; font-size:14px; padding:0 10px; touch-action:manipulation; box-shadow:var(--shadow); }
-  #tools .grow { flex:1; }
+  #tools .spacer { flex:1; }
+  #tools .quick { width:64px; padding:0; font-size:13px; }
+  #full { width:48px; flex:none; display:flex; align-items:center; justify-content:center; padding:0 !important; }
+  #full[hidden] { display:none; }
+  #full svg { width:18px; height:18px; }
+  #full circle { fill:none; stroke:currentColor; stroke-width:2.4; transition:fill .15s; }
+  #full[aria-pressed="true"] circle { fill:currentColor; }
   #toggle { width:56px; flex:none; display:flex; align-items:center; justify-content:center; }
   #toggle svg { width:20px; height:20px; transition:transform .2s; }
   body.kbd-open #toggle svg { transform:rotate(180deg); }
@@ -102,9 +108,11 @@
 <div id="dock">
   <div id="tools">
     <button id="toggle" aria-label="Show keyboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
-    <button id="copy" class="grow">Copy</button>
-    <button id="paste" class="grow">Paste</button>
-    <button id="esc" class="grow">Esc</button>
+    <button id="full" aria-label="Full keyboard" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg></button>
+    <span class="spacer"></span>
+    <button id="copy" class="quick">Copy</button>
+    <button id="paste" class="quick">Paste</button>
+    <button id="esc" class="quick">Esc</button>
   </div>
   <div id="kbd" hidden></div>
 </div>
@@ -267,15 +275,15 @@ pad.addEventListener("touchcancel", touchEnd, { passive: false });
 
 // ---- keyboard -------------------------------------------------------------------
 // A phone-style keyboard (max 10 keys a row). "123" / "#+=" switch to numbers and
-// symbols like on iPhone/Android; "More" adds PC rows: F1-F12, Tab, Alt, ❖, Del, arrows.
+// symbols like on iPhone/Android; the circle button adds PC rows: F1-F12, Tab, Alt, ❖, Del, arrows.
 const L = (c) => ({ k: c.toUpperCase(), l: c, letter: true });
 const S = (l, k, shift = false) => ({ k, l, shift });
 const K = (k, l, w) => ({ k, l, w });
 const MOD = (k, l, w) => ({ k, l, w, mod: true });
 const PAGE = (to, l, w = 1.5) => ({ page: to, l, w });
 const BKSP = { k: "BACKSPACE", l: "⌫", w: 1.5 };
-const bottomRow = (to, l) => [PAGE(to, l), MOD("CTRL", "Ctrl", 1.25), K("SPACE", "space", 4.5),
-  K("ENTER", "⏎", 1.5), { full: true, w: 1.25 }];
+const bottomRow = (to, l) => [PAGE(to, l), MOD("CTRL", "Ctrl", 1.25), K("SPACE", "space", 5.75),
+  K("ENTER", "⏎", 1.5)];
 const PAGES = {
   abc: [
     [..."qwertyuiop"].map(L),
@@ -321,12 +329,11 @@ function renderKbd() {
     div.className = kb.full && r < 2 ? "row f" : "row";
     for (const d of row) {
       const b = document.createElement("button");
-      const label = d.full ? (kb.full ? "Less" : "More") : (d.letter && upper ? d.l.toUpperCase() : d.l);
+      const label = d.letter && upper ? d.l.toUpperCase() : d.l;
       b.textContent = label;
-      b.dataset.label = d.full ? label : d.l;
+      b.dataset.label = d.l;
       if (d.k) b.dataset.key = d.k;
       if (d.page) b.dataset.page = d.page;
-      if (d.full) b.id = "full";
       if (d.w) { b.style.flexGrow = d.w; b.classList.add("wide"); }
       if (label.length > 1 && !d.letter) b.classList.add("word");
       if (d.mod) {
@@ -343,7 +350,6 @@ function renderKbd() {
 
 function pressKey(d) {
   if (d.page) { kb.page = d.page; return renderKbd(); }
-  if (d.full) { kb.full = !kb.full; return renderKbd(); }
   if (d.k === "SHIFT") {          // tap = next key, quick double tap = caps lock
     const now = performance.now();
     if (kb.caps) { kb.caps = false; mods.delete("SHIFT"); }
@@ -370,6 +376,7 @@ renderKbd();
 // ---- toolbar ------------------------------------------------------------------
 const dock = document.getElementById("dock");
 const toggle = document.getElementById("toggle");
+const fullBtn = document.getElementById("full");
 const QUICK = {
   copy: { t: "k", k: "C", m: ["CTRL"] },
   paste: { t: "k", k: "V", m: ["CTRL"] },
@@ -381,9 +388,17 @@ for (const [id, msg] of Object.entries(QUICK)) {
 toggle.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   kbd.hidden = !kbd.hidden;
+  fullBtn.hidden = kbd.hidden;   // the circle only matters while the keyboard is open
   if (kbd.hidden) { kb.page = "abc"; mods.clear(); kb.caps = false; renderKbd(); }
   document.body.classList.toggle("kbd-open", !kbd.hidden);
   toggle.setAttribute("aria-label", kbd.hidden ? "Show keyboard" : "Hide keyboard");
+});
+// Empty circle = simple keyboard, filled circle = full keyboard (F-keys, Tab, Alt, ❖, Del, arrows).
+fullBtn.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  kb.full = !kb.full;
+  fullBtn.setAttribute("aria-pressed", String(kb.full));
+  renderKbd();
 });
 // No text selection, zooming or long-press menus on the keys.
 dock.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });

@@ -36,10 +36,16 @@ const { chromium, devices } = require('playwright');
   } else if (scenario === 'esc') {
     await page.locator('#esc').tap();
   } else if (scenario === 'tools') {
-    result = {
-      ids: await page.$$eval('#tools button', (bs) => bs.map((b) => b.id)),
-      kbdHidden: await page.locator('#kbd').isHidden(),
-    };
+    const visible = () => page.$$eval('#tools button', (bs) => bs.filter((b) => b.offsetParent).map((b) => b.id));
+    const closed = await visible();
+    const kbdHidden = await page.locator('#kbd').isHidden();
+    const widths = await page.$$eval('#copy, #paste, #esc', (bs) => bs.map((b) => b.getBoundingClientRect().width));
+    await page.locator('#toggle').tap();
+    const open = await visible();
+    const fullBox = await page.locator('#full').boundingBox();
+    const toggleBox = await page.locator('#toggle').boundingBox();
+    result = { closed, open, kbdHidden, maxQuickWidth: Math.max(...widths),
+               fullNextToToggle: Math.abs(fullBox.x - (toggleBox.x + toggleBox.width)) < 12 };
   } else if (scenario === 'quick') {
     for (const id of ['copy', 'paste', 'esc']) await page.locator('#' + id).tap();
   } else if (scenario === 'layouts') {
@@ -49,10 +55,14 @@ const { chromium, devices } = require('playwright');
       return { n: keys.length, min: Math.min(...keys.map((b) => b.getBoundingClientRect().width)),
                labels: keys.map((b) => b.dataset.label) };
     }));
+    const circle = () => page.$eval('#full', (b) => ({
+      pressed: b.getAttribute('aria-pressed'), fill: getComputedStyle(b.querySelector('circle')).fill }));
     await page.locator('#toggle').tap();
     const simple = await measure();
+    const circleSimple = await circle();
     await page.locator('#full').tap();
     const full = await measure();
+    const circleFull = await circle();
     const toolsAboveKbd = await page.evaluate(() =>
       document.getElementById('tools').getBoundingClientRect().bottom <= document.getElementById('kbd').getBoundingClientRect().top + 1);
     await page.locator('#kbd [data-key="F5"]').tap();
@@ -60,7 +70,8 @@ const { chromium, devices } = require('playwright');
     await page.locator('#full').tap();
     const backToSimple = await page.locator('#kbd [data-key="F5"]').count();
     await page.locator('#toggle').tap();
-    result = { simple, full, toolsAboveKbd, backToSimple, hiddenAfter: await page.locator('#kbd').isHidden() };
+    result = { simple, full, toolsAboveKbd, backToSimple, circleSimple, circleFull,
+               hiddenAfter: await page.locator('#kbd').isHidden() };
   } else if (scenario === 'symbols') {
     await page.locator('#toggle').tap();
     const lab = (l) => page.locator(`#kbd [data-label="${l.replace(/["\\]/g, '\\$&')}"]`).first().tap();

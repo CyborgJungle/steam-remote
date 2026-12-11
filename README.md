@@ -100,6 +100,7 @@ curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.
 | Buttons at the bottom | |
 |---|---|
 | ⌃ / ⌄ | open / close the keyboard |
+| ○ / ● | (keyboard open) simple / full keyboard |
 | Copy, Paste | Ctrl+C, Ctrl+V |
 | Esc | Escape |
 
@@ -107,8 +108,8 @@ The **keyboard** looks like your phone's: letters, with **123** and **#+=** for 
 symbols. **⇧** capitalises the next letter. Tap it twice quickly for caps lock.
 **Ctrl** applies to the next key, so for Ctrl+Z tap **Ctrl**, then **z**.
 
-Tap **More** for the PC keys: F1–F12, Tab, Alt, ❖ (Super, opens the app menu), Del and
-the arrow keys. **Less** hides them again. The touchpad keeps working while the keyboard is open.
+Tap the **circle** next to the arrow for the PC keys: F1–F12, Tab, Alt, ❖ (Super, opens
+the app menu), Del and the arrow keys. A filled circle means the full keyboard is showing. The touchpad keeps working while the keyboard is open.
 
 In Konsole, copy and paste are Ctrl+Shift+C / Ctrl+Shift+V: use the keyboard for those.
 
