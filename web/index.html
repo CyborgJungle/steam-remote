@@ -132,6 +132,7 @@
     <button id="copy" class="quick">Copy</button>
     <button id="paste" class="quick">Paste</button>
     <button id="esc" class="quick">Esc</button>
+    <button id="enter" class="quick">Enter</button>
   </div>
   <div id="kbd" hidden></div>
 </div>
@@ -441,13 +442,14 @@ const QUICK = {
   copy: { t: "k", k: "C", m: ["CTRL"] },
   paste: { t: "k", k: "V", m: ["CTRL"] },
   esc: { t: "k", k: "ESC" },
+  enter: { t: "k", k: "ENTER" },
 };
 // Copy / Paste: tap = Ctrl+C / Ctrl+V. Hold = Ctrl+Shift+C / Ctrl+Shift+V, which
 // terminals such as Konsole use (there Ctrl+V would insert a literal "^").
 const HOLD_MS = 450;
 for (const [id, msg] of Object.entries(QUICK)) {
   const btn = document.getElementById(id);
-  if (id === "esc") {
+  if (id === "esc" || id === "enter") {
     btn.addEventListener("pointerdown", (e) => { e.preventDefault(); send(msg); });
     continue;
   }

@@ -176,16 +176,16 @@ def test_follows_phone_light_and_dark_mode(server):
 
 def test_toolbar_buttons(server):
     _, res = scenario(server, "tools")
-    assert res["closed"] == ["toggle", "copy", "paste", "esc"]
+    assert res["closed"] == ["toggle", "copy", "paste", "esc", "enter"]
     assert res["kbdHidden"] is True
-    assert res["open"] == ["toggle", "full", "copy", "paste", "esc"]
+    assert res["open"] == ["toggle", "full", "copy", "paste", "esc", "enter"]
     assert res["fullNextToToggle"] is True
-    assert res["maxQuickWidth"] >= 60  # buttons fill the bar
+    assert res["maxQuickWidth"] >= 56  # buttons fill the bar
 
 
 def test_quick_buttons(server):
     ev, _ = scenario(server, "quick")
-    assert downs(ev) == [29, 46, 29, 47, 1]  # Ctrl+C, Ctrl+V, Esc
+    assert downs(ev) == [29, 46, 29, 47, 1, 28]  # Ctrl+C, Ctrl+V, Esc, Enter
 
 
 def test_hold_copy_paste_for_terminal(server):
@@ -265,6 +265,7 @@ def test_fits_screen(server, device):
         assert r["padH"] >= 90, where                       # touchpad stays usable
         assert r["maxGap"] <= 8 and r["edgeL"] <= 4 and r["edgeR"] <= 4, where  # toolbar filled
         assert r["wheelInside"], where
+        assert r["clipped"] == [] and r["minToolW"] >= 40, where  # labels readable, easy to hit
         if state != "closed":
             assert r["minKeyW"] >= 26 and r["minKeyH"] >= 28, where
 

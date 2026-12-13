@@ -48,7 +48,7 @@ const { chromium, devices } = require('playwright');
     const visible = () => page.$$eval('#tools button', (bs) => bs.filter((b) => b.offsetParent).map((b) => b.id));
     const closed = await visible();
     const kbdHidden = await page.locator('#kbd').isHidden();
-    const widths = await page.$$eval('#copy, #paste, #esc', (bs) => bs.map((b) => b.getBoundingClientRect().width));
+    const widths = await page.$$eval('#copy, #paste, #esc, #enter', (bs) => bs.map((b) => b.getBoundingClientRect().width));
     await page.locator('#toggle').tap();
     const open = await visible();
     const fullBox = await page.locator('#full').boundingBox();
@@ -56,7 +56,7 @@ const { chromium, devices } = require('playwright');
     result = { closed, open, kbdHidden, maxQuickWidth: Math.max(...widths),
                fullNextToToggle: Math.abs(fullBox.x - (toggleBox.x + toggleBox.width)) < 12 };
   } else if (scenario === 'quick') {
-    for (const id of ['copy', 'paste', 'esc']) await page.locator('#' + id).tap();
+    for (const id of ['copy', 'paste', 'esc', 'enter']) await page.locator('#' + id).tap();
   } else if (scenario === 'termquick') {
     // Hold Copy, then Paste: the terminal versions. A held finger that slides off does nothing.
     const center = async (id) => { const b = await page.locator('#' + id).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
@@ -135,6 +135,9 @@ const { chromium, devices } = require('playwright');
         overflowX: document.documentElement.scrollWidth > vw, overflowY: document.documentElement.scrollHeight > vh + 1,
         offscreen, padH: Math.round(pad.height),
         maxGap: Math.max(0, ...gaps), edgeL: tools[0].left - bar.left, edgeR: bar.right - tools[tools.length - 1].right,
+        clipped: [...document.querySelectorAll('#tools button')].filter(visible)
+          .filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.id),
+        minToolW: Math.min(...tools.map((q) => q.width)),
         minKeyW: keys.length ? Math.min(...keys.map((q) => q.width)) : null,
         minKeyH: keys.length ? Math.min(...keys.map((q) => q.height)) : null,
         wheelInside: wheel.top >= pad.top && wheel.right <= pad.right && wheel.bottom <= pad.bottom,

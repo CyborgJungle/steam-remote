@@ -112,6 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/CyborgJungle/steam-remote/main/get.
 | ○ / ● | (keyboard open) simple / full keyboard |
 | Copy, Paste | tap: Ctrl+C, Ctrl+V. **Hold**: Ctrl+Shift+C, Ctrl+Shift+V (for Konsole and other terminals) |
 | Esc | Escape |
+| Enter | Enter, e.g. to confirm a dialog without opening the keyboard |
 
 The **keyboard** looks like your phone's: letters, with **123** and **#+=** for numbers and
 symbols. **⇧** capitalises the next letter. Tap it twice quickly for caps lock.
