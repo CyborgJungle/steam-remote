@@ -271,8 +271,12 @@ const { chromium, devices } = require('playwright');
     await tapKey('F5'); await tapKey('ENTER');
     const special = await shown();
     const fullyVisible = await page.$eval('#typed > *', (e) => Number(getComputedStyle(e).opacity) > 0.9);
-    await page.waitForTimeout(4600);
-    result = { words, afterBackspace, special, fullyVisible, afterPause: await shown() };
+    // Still there a few seconds later (slow fade), gone after the full fade time.
+    await page.waitForTimeout(3000);
+    const after3s = await shown();
+    const fadeMs = await page.$eval('#typed > *', (e) => parseFloat(getComputedStyle(e).animationDuration) * 1000);
+    await page.waitForTimeout(fadeMs - 3000 + 700);
+    result = { words, after3s, fadeMs, afterBackspace, special, fullyVisible, afterPause: await shown() };
   } else if (scenario === 'stale' || scenario === 'fresh') {
     if (scenario === 'stale') {
       // Tell pytest we're loaded; it "updates" the Steam Machine, then we drop the connection.

@@ -42,9 +42,9 @@
   #typed { position:absolute; left:56px; right:56px; bottom:12px; height:30px; display:flex;
     align-items:center; justify-content:center; overflow:hidden; white-space:pre;
     pointer-events:none; color:var(--fg); font-size:20px; }
-  #typed > span { flex:none; animation:typed-fade 4s ease-in forwards; }
+  #typed > span { flex:none; animation:typed-fade 7s ease-in forwards; }  /* ~3.5 s visible, then ~3.5 s fade */
   #typed .pill { font-size:12px; padding:3px 7px; margin:0 3px; border-radius:6px; background:var(--key2); }
-  @keyframes typed-fade { 0%, 45% { opacity:1; } 100% { opacity:0; } }
+  @keyframes typed-fade { 0%, 50% { opacity:1; } 100% { opacity:0; } }
   #status { position:absolute; top:0; right:0; bottom:0; left:0; display:flex; flex-direction:column;
     align-items:center; justify-content:center; gap:6px; padding:0 40px; text-align:center;
     color:var(--dim); font-size:14px; line-height:1.5; pointer-events:none; }

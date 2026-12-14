@@ -308,5 +308,6 @@ def test_f_keys_reach_the_steam_machine(server, device):
 
 def test_typing_preview_shows_keys_then_fades(server):
     _, res = scenario(server, "typed")
+    assert 6000 <= res.pop("fadeMs") <= 9000  # fades slowly
     assert res == {"words": "hi A", "afterBackspace": "hi ", "special": "hi [Ctrl+C][F5][⏎]",
-                   "fullyVisible": True, "afterPause": ""}
+                   "after3s": "hi [Ctrl+C][F5][⏎]", "fullyVisible": True, "afterPause": ""}
