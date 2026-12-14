@@ -22,6 +22,9 @@ const SHOTS = [
     const p = await ctx.newPage();
     await p.goto('file://' + page_ + '?k=x');
     for (const id of taps) { await p.locator('#' + id).tap(); await p.waitForTimeout(150); }
+    if (file === 'screenshot.png') {  // show the typing preview
+      for (const k of ['H', 'I', 'SPACE', 'T', 'H', 'E', 'R', 'E']) await p.locator(`#kbd [data-key="${k}"]`).tap();
+    }
     await p.waitForTimeout(400);
     await p.screenshot({ path: out + '/' + file });
     await ctx.close();

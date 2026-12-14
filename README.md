@@ -118,6 +118,10 @@ The **keyboard** looks like your phone's: letters, with **123** and **#+=** for 
 symbols. **⇧** capitalises the next letter. Tap it twice quickly for caps lock.
 **Ctrl** applies to the next key, so for Ctrl+Z tap **Ctrl**, then **z**.
 
+Keys work like a real keyboard: **hold** one to repeat it (Backspace, the arrow keys), or
+press **several at once**, for example W and D in a game. What you type shows just above the
+keyboard and slowly fades, so you can check it without looking up at the screen.
+
 Tap the **circle** next to the arrow for the PC keys: F1–F12, Tab, Alt, ❖ (Super, opens
 the app menu), Del and the arrow keys. A filled circle means the full keyboard is showing. The touchpad keeps working while the keyboard is open.
 

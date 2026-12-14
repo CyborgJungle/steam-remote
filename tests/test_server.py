@@ -143,6 +143,26 @@ def test_one_device_shared_and_destroyed_after_last(tmp_path):
     run(go())
 
 
+def test_phone_that_leaves_lets_go_of_its_keys(tmp_path):
+    # Two phones share the device; the one that drops must not leave keys stuck.
+    async def go():
+        srv = await start(tmp_path)
+        a = await WS.connect(srv.port)
+        b = await WS.connect(srv.port)
+        await wait_for(lambda: srv.active == 2)
+        await a.send({"t": "kd", "k": "W"})
+        await a.send({"t": "b", "b": "l", "d": 1})
+        dev = FakeDev.created[0]
+        await wait_for(lambda: (sr.EV_KEY, sr.BTN_LEFT, 1) in dev.ev)
+        a.w.transport.abort()
+        await wait_for(lambda: srv.active == 1)
+        assert (sr.EV_KEY, 17, 0) in dev.ev and (sr.EV_KEY, sr.BTN_LEFT, 0) in dev.ev
+        assert not dev.closed  # the other phone still uses it
+        b.w.close()
+        srv.close()
+    run(go())
+
+
 def test_disconnect_releases_and_destroys(tmp_path):
     async def go():
         srv = await start(tmp_path)

@@ -133,9 +133,14 @@ def _int(v):
 class Controller:
     """Turns phone messages (dicts) into input events on a device."""
 
+    MAX_HELD = 10  # keys one phone can hold down at the same time
+
     def __init__(self, dev):
         self.dev = dev
         self._wheel = [0, 0]  # leftover hi-res units: [vertical, horizontal]
+        self._held = {}       # held key code -> modifier codes pressed with it
+        self._mods = {}       # modifier code -> number of held keys using it
+        self._buttons = set() # mouse buttons this phone holds down
 
     def handle(self, msg):
         if not isinstance(msg, dict):
@@ -161,7 +166,9 @@ class Controller:
 
     def _on_b(self, msg):
         b = self._button(msg)
-        self.dev.emit(EV_KEY, b, 1 if msg.get("d") else 0)
+        down = bool(msg.get("d"))
+        (self._buttons.add if down else self._buttons.discard)(b)
+        self.dev.emit(EV_KEY, b, 1 if down else 0)
         self.dev.syn()
 
     def _on_c(self, msg):
@@ -181,8 +188,9 @@ class Controller:
                 self.dev.emit(EV_REL, lo, notches)
         self.dev.syn()
 
-    def _on_k(self, msg):
-        """Tap a key, optionally while holding modifiers: {"k": "C", "m": ["CTRL"]}."""
+    @staticmethod
+    def _key(msg):
+        """The key and modifier codes of a key message."""
         code = KEYS.get(msg.get("k"))
         if code is None:
             raise ValueError("unknown key")
@@ -192,12 +200,59 @@ class Controller:
         mod_codes = [MODIFIERS.get(m) if isinstance(m, str) else None for m in mods]
         if None in mod_codes:
             raise ValueError("unknown modifier")
+        return code, mod_codes
+
+    def _on_k(self, msg):
+        """Tap a key, optionally while holding modifiers: {"k": "C", "m": ["CTRL"]}."""
+        code, mod_codes = self._key(msg)
         for m in mod_codes:
             self.dev.emit(EV_KEY, m, 1)
         self._tap(code)
         for m in reversed(mod_codes):
             self.dev.emit(EV_KEY, m, 0)
         if mod_codes:
+            self.dev.syn()
+
+    def _on_kd(self, msg):
+        """Press and hold a key (with modifiers) until its "ku". Several can be held at once;
+        the desktop repeats a held key by itself."""
+        code, mod_codes = self._key(msg)
+        if code in self._held or len(self._held) >= self.MAX_HELD:
+            return
+        for m in mod_codes:
+            if not self._mods.get(m):
+                self.dev.emit(EV_KEY, m, 1)
+            self._mods[m] = self._mods.get(m, 0) + 1
+        self._held[code] = mod_codes
+        self.dev.emit(EV_KEY, code, 1)
+        self.dev.syn()
+
+    def _on_ku(self, msg):
+        code = KEYS.get(msg.get("k"))
+        if code is None:
+            raise ValueError("unknown key")
+        self._let_go(code)
+
+    def _let_go(self, code):
+        mod_codes = self._held.pop(code, None)
+        if mod_codes is None:
+            return
+        self.dev.emit(EV_KEY, code, 0)
+        for m in reversed(mod_codes):
+            self._mods[m] -= 1
+            if not self._mods[m]:
+                del self._mods[m]
+                self.dev.emit(EV_KEY, m, 0)
+        self.dev.syn()
+
+    def release_all(self):
+        """The phone is gone: let go of everything it was holding."""
+        for code in list(self._held):
+            self._let_go(code)
+        for b in sorted(self._buttons):
+            self.dev.emit(EV_KEY, b, 0)
+        if self._buttons:
+            self._buttons.clear()
             self.dev.syn()
 
     def _on_txt(self, msg):
@@ -310,7 +365,6 @@ class Server:
         self.version = web_version(self.web_dir)
         self.active = 0
         self.dev = None
-        self.ctl = None
         self.port = None
         self._server = None
 
@@ -323,13 +377,12 @@ class Server:
             self._server.close()
         if self.dev:
             self.dev.close()
-            self.dev = self.ctl = None
+            self.dev = None
 
     # -- device lifecycle: exists only while a phone is connected --
     def _acquire(self):
         if self.dev is None:
             self.dev = self.device_factory()
-            self.ctl = Controller(self.dev)
             log("phone connected: virtual input device created")
             if self.updater:  # a phone just showed up: good moment to look for updates
                 self._update_task = asyncio.ensure_future(self.updater.check())
@@ -338,7 +391,7 @@ class Server:
     def _release(self):
         self.active -= 1
         if self.active == 0 and self.dev is not None:
-            dev, self.dev, self.ctl = self.dev, None, None
+            dev, self.dev = self.dev, None
             dev.close()
             log("last phone disconnected: virtual input device removed")
 
@@ -401,6 +454,7 @@ class Server:
             log(f"cannot open /dev/uinput: {e}")
             await self._respond(writer, 503, b"cannot open /dev/uinput")
             return
+        ctl = None
         try:
             writer.write(
                 "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
@@ -409,10 +463,11 @@ class Server:
             # Tell the phone which page version is current; an old page reloads itself.
             writer.write(encode_frame(OP_TEXT, json.dumps({"v": self.version}).encode()))
             await writer.drain()
+            ctl = Controller(self.dev)  # this phone's own held keys and buttons
             while True:
                 op, payload = await read_frame(reader)
                 if op == OP_TEXT:
-                    self.ctl.handle(json.loads(payload))
+                    ctl.handle(json.loads(payload))
                 elif op == OP_PING:
                     writer.write(encode_frame(OP_PONG, payload))
                 elif op == OP_CLOSE:
@@ -425,6 +480,11 @@ class Server:
             if not isinstance(e, (ConnectionError, asyncio.IncompleteReadError)):
                 log(f"closing connection: {e}")
         finally:
+            if ctl is not None and self.dev is not None:
+                try:
+                    ctl.release_all()
+                except OSError:
+                    pass
             self._release()
 
 

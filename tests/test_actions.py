@@ -142,3 +142,81 @@ def test_bad_modifiers_raise(mods):
     with pytest.raises(ValueError):
         c.handle({"t": "k", "k": "C", "m": mods})
     assert d.ev == []
+
+
+# ---- press and hold / several keys at once ----
+
+K = sr.EV_KEY
+
+
+def keys(d):
+    return [(c, v) for e in d.ev if e != "SYN" for t, c, v in [e] if t == K]
+
+
+def test_key_down_stays_down_until_up():
+    d, c = ctl()
+    c.handle({"t": "kd", "k": "BACKSPACE"})
+    assert keys(d) == [(14, 1)]  # held: the desktop repeats it
+    c.handle({"t": "ku", "k": "BACKSPACE"})
+    assert keys(d) == [(14, 1), (14, 0)]
+    assert d.ev[-1] == "SYN"
+
+
+def test_two_keys_held_at_once():
+    d, c = ctl()
+    for m in ({"t": "kd", "k": "W"}, {"t": "kd", "k": "D"}, {"t": "ku", "k": "W"}, {"t": "ku", "k": "D"}):
+        c.handle(m)
+    assert keys(d) == [(17, 1), (32, 1), (17, 0), (32, 0)]
+
+
+def test_held_key_with_modifiers_releases_them_after_the_key():
+    d, c = ctl()
+    c.handle({"t": "kd", "k": "C", "m": ["CTRL"]})
+    assert keys(d) == [(29, 1), (46, 1)]
+    c.handle({"t": "ku", "k": "C"})
+    assert keys(d) == [(29, 1), (46, 1), (46, 0), (29, 0)]
+
+
+def test_shared_modifier_stays_down_while_another_key_needs_it():
+    d, c = ctl()
+    c.handle({"t": "kd", "k": "2", "m": ["SHIFT"]})   # @
+    c.handle({"t": "kd", "k": "1", "m": ["SHIFT"]})   # !
+    c.handle({"t": "ku", "k": "2"})
+    assert (42, 0) not in keys(d)
+    c.handle({"t": "ku", "k": "1"})
+    assert keys(d) == [(42, 1), (3, 1), (2, 1), (3, 0), (2, 0), (42, 0)]
+
+
+def test_up_without_down_and_repeat_down_are_ignored():
+    d, c = ctl()
+    c.handle({"t": "ku", "k": "A"})
+    c.handle({"t": "kd", "k": "A"})
+    c.handle({"t": "kd", "k": "A"})
+    assert keys(d) == [(30, 1)]
+
+
+def test_at_most_ten_keys_held():
+    d, c = ctl()
+    for ch in "ABCDEFGHIJKL":
+        c.handle({"t": "kd", "k": ch})
+    assert len(keys(d)) == 10
+
+
+def test_release_all_lets_go_of_keys_modifiers_and_buttons():
+    d, c = ctl()
+    c.handle({"t": "kd", "k": "W"})
+    c.handle({"t": "kd", "k": "C", "m": ["CTRL"]})
+    c.handle({"t": "b", "b": "l", "d": 1})
+    d.ev.clear()
+    c.release_all()
+    assert sorted(keys(d)) == sorted([(17, 0), (46, 0), (29, 0), (sr.BTN_LEFT, 0)])
+    d.ev.clear()
+    c.release_all()           # nothing left to release
+    assert keys(d) == []
+
+
+@pytest.mark.parametrize("msg", [{"t": "kd", "k": "NOPE"}, {"t": "ku", "k": 5},
+                                 {"t": "kd", "k": "A", "m": ["NOPE"]}])
+def test_bad_hold_messages_raise(msg):
+    with pytest.raises(ValueError):
+        ctl()[1].handle(msg)

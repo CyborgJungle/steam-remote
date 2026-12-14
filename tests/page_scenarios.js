@@ -214,19 +214,6 @@ const { chromium, devices } = require('playwright');
       title: await page.title(),
       appleTitle: await page.evaluate(() => document.querySelector('meta[name="apple-mobile-web-app-title"]').content),
     };
-  } else if (scenario === 'bar') {
-    result = await page.$$eval('#bar button', (bs) => bs.map((b) => b.dataset.key || b.id));
-  } else if (scenario === 'fkeys') {
-    const hiddenBefore = await page.locator('[data-key="F5"]').isHidden();
-    await page.locator('#fn').tap();
-    await page.locator('[data-key="F5"]').tap();
-    await page.locator('[data-key="F12"]').tap();
-    const count = await page.locator('#fkeys button').count();
-    await page.locator('#fn').tap();
-    const hiddenAfter = await page.locator('[data-key="F5"]').isHidden();
-    result = { hiddenBefore, hiddenAfter, count };
-  } else if (scenario === 'barkeys') {
-    for (const k of ['ENTER', 'BACKSPACE', 'LEFT', 'RIGHT', 'SUPER']) await page.locator(`#bar [data-key="${k}"]`).tap();
   } else if (scenario === 'offline') {
     // Connected first: no notice.
     const notice = () => page.evaluate(() => {
@@ -254,6 +241,38 @@ const { chromium, devices } = require('playwright');
     }
     result = { whileConnected, opened, shownWhenOff, mentionsSteamMachine: /steam machine/i.test(text),
                recovered, shownAfterRecovery: opened ? await notice() : null };
+  } else if (scenario === 'multikey') {
+    // Hold w, press d too, let go of d, then of w: both held at once.
+    await page.locator('#toggle').tap(); await page.waitForTimeout(150);
+    const c = async (sel) => { const b = await page.locator(sel).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const w = await c('#kbd [data-key="W"]'), d = await c('#kbd [data-key="D"]');
+    // Fixed finger ids: w = finger 0, d = finger 1. touchEnd lists the fingers that lift.
+    const pt = ([x, y], id) => ({ x, y, id });
+    const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+    await send('touchStart', [pt(w, 0)]); await page.waitForTimeout(150);
+    await send('touchStart', [pt(w, 0), pt(d, 1)]); await page.waitForTimeout(150);
+    await send('touchEnd', [pt(d, 1)]); await page.waitForTimeout(150);
+    await send('touchEnd', [pt(w, 0)]); await page.waitForTimeout(150);
+  } else if (scenario === 'fkeys') {
+    await page.locator('#toggle').tap(); await page.waitForTimeout(150);
+    await page.locator('#full').tap(); await page.waitForTimeout(150);
+    for (let i = 1; i <= 12; i++) await page.locator(`#kbd [data-key="F${i}"]`).tap();
+  } else if (scenario === 'typed') {
+    const shown = () => page.$$eval('#typed > *', (els) => els.map((e) =>
+      e.classList.contains('pill') ? '[' + e.textContent + ']' : e.textContent).join(''));
+    const tapKey = (k) => page.locator(`#kbd [data-key="${k}"]`).tap();
+    await page.locator('#toggle').tap(); await page.waitForTimeout(150);
+    for (const k of ['H', 'I', 'SPACE', 'SHIFT', 'A']) await tapKey(k);
+    const words = await shown();
+    await tapKey('BACKSPACE');
+    const afterBackspace = await shown();
+    await tapKey('CTRL'); await tapKey('C');
+    await page.locator('#full').tap(); await page.waitForTimeout(150);
+    await tapKey('F5'); await tapKey('ENTER');
+    const special = await shown();
+    const fullyVisible = await page.$eval('#typed > *', (e) => Number(getComputedStyle(e).opacity) > 0.9);
+    await page.waitForTimeout(4600);
+    result = { words, afterBackspace, special, fullyVisible, afterPause: await shown() };
   } else if (scenario === 'stale' || scenario === 'fresh') {
     if (scenario === 'stale') {
       // Tell pytest we're loaded; it "updates" the Steam Machine, then we drop the connection.

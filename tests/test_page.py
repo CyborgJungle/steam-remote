@@ -285,3 +285,28 @@ def test_no_emoji_glyphs_in_page():
     assert sorted(set(html) & EMOJI_PRONE) == []
     hint = html.split('id="hint"', 1)[1].split("</div>", 1)[0]
     assert '<svg class="ico"' in hint  # the scroll hint uses a drawn icon
+
+
+def key_events(events):
+    return [(c, v) for t, c, v in events if t == sr.EV_KEY]
+
+
+def test_several_keys_held_at_once(server):
+    ev, _ = scenario(server, "multikey")
+    assert key_events(ev) == [(17, 1), (32, 1), (32, 0), (17, 0)]  # w down, d down, d up, w up
+
+
+F_CODES = [59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88]
+
+
+@pytest.mark.parametrize("device", ["Pixel 7", "iPhone 13 landscape"])
+def test_f_keys_reach_the_steam_machine(server, device):
+    ev, _ = scenario(server, "fkeys", device=device)
+    assert downs(ev) == F_CODES
+    assert [c for c, v in key_events(ev) if v == 0] == F_CODES  # and are let go again
+
+
+def test_typing_preview_shows_keys_then_fades(server):
+    _, res = scenario(server, "typed")
+    assert res == {"words": "hi A", "afterBackspace": "hi ", "special": "hi [Ctrl+C][F5][⏎]",
+                   "fullyVisible": True, "afterPause": ""}

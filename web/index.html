@@ -38,6 +38,13 @@
     box-shadow:var(--shadow); }
   #hint { color:var(--dim); font-size:13px; text-align:center; line-height:1.8; pointer-events:none;
     transition:opacity .4s; padding:0 56px; }
+  /* typing preview: what you type, just above the keyboard, slowly fading */
+  #typed { position:absolute; left:56px; right:56px; bottom:12px; height:30px; display:flex;
+    align-items:center; justify-content:center; overflow:hidden; white-space:pre;
+    pointer-events:none; color:var(--fg); font-size:20px; }
+  #typed > span { flex:none; animation:typed-fade 4s ease-in forwards; }
+  #typed .pill { font-size:12px; padding:3px 7px; margin:0 3px; border-radius:6px; background:var(--key2); }
+  @keyframes typed-fade { 0%, 45% { opacity:1; } 100% { opacity:0; } }
   #status { position:absolute; top:0; right:0; bottom:0; left:0; display:flex; flex-direction:column;
     align-items:center; justify-content:center; gap:6px; padding:0 40px; text-align:center;
     color:var(--dim); font-size:14px; line-height:1.5; pointer-events:none; }
@@ -122,6 +129,7 @@
   <div id="status" hidden><b>Not connected</b>Is your Steam Machine on and awake?<br>Trying again…</div>
   <div id="hint">drag = move · tap = click<br>2 fingers: tap = right click<br>2 fingers: drag = scroll<br>hold L / R = hold mouse button<br><svg class="ico" viewBox="0 0 10 20" aria-hidden="true"><path d="M2 5l3-3 3 3M5 2.5v15M2 15l3 3 3-3"/></svg> = scroll</div>
   <div id="wheel" class="zone" aria-label="Scroll area"><svg class="arrow" viewBox="0 0 14 9"><path d="M1.5 7.5l5.5-6 5.5 6"/></svg><span class="line"></span><svg class="arrow" viewBox="0 0 14 9"><path d="M1.5 1.5l5.5 6 5.5-6"/></svg></div>
+  <div id="typed" aria-hidden="true"></div>
   <div id="zl" class="zone corner left" aria-label="Left button"><span>L</span></div>
   <div id="zr" class="zone corner right" aria-label="Right button"><span>R</span></div>
 </div>
@@ -407,7 +415,7 @@ function renderKbd() {
   });
 }
 
-function pressKey(d) {
+function pressKey(d, pid) {
   if (d.page) { kb.page = d.page; return renderKbd(); }
   if (d.k === "SHIFT") {          // tap = next key, quick double tap = caps lock
     const now = performance.now();
@@ -421,15 +429,57 @@ function pressKey(d) {
   if (d.mod) { if (mods.has(d.k)) mods.delete(d.k); else mods.add(d.k); return renderKbd(); }
   const shift = d.shift || (d.letter && kb.caps);
   const m = MOD_ORDER.filter((k) => mods.has(k) || (k === "SHIFT" && shift));
-  send(m.length ? { t: "k", k: d.k, m } : { t: "k", k: d.k });
+  keyDown(pid, d.k, m);
+  showTyped(d, m);
   if (mods.size) { mods.clear(); renderKbd(); }
 }
 kbd.addEventListener("pointerdown", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   e.preventDefault();
-  pressKey(b.def);
+  pressKey(b.def, e.pointerId);
 });
+
+// Keys go down when touched and up when the finger lifts, so a key can be held (the
+// Steam Machine repeats it) and several can be down at once. Tracked per finger, not
+// per button: the keyboard redraws when Shift or Ctrl changes.
+const heldKeys = new Map();    // pointer id -> key name
+function keyDown(pid, k, m) {
+  keyUp(pid);
+  heldKeys.set(pid, k);
+  send(m && m.length ? { t: "kd", k, m } : { t: "kd", k });
+}
+function keyUp(pid) {
+  if (!heldKeys.has(pid)) return;
+  send({ t: "ku", k: heldKeys.get(pid) });
+  heldKeys.delete(pid);
+}
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, (e) => keyUp(e.pointerId));
+
+// ---- typing preview: what you type shows above the keyboard, then slowly fades ----
+const typed = document.getElementById("typed");
+const MOD_LABEL = { CTRL: "Ctrl", ALT: "Alt", SUPER: "❖", SHIFT: "Shift" };
+function showTyped(d, m) {
+  hint.style.opacity = "0";
+  const combo = m.some((k) => k !== "SHIFT");        // Ctrl / Alt / ❖ + key: show as a shortcut
+  const isText = !combo && (d.letter || "shift" in d || d.k === "SPACE");
+  if (d.k === "BACKSPACE" && !combo) {               // take back the last character
+    const last = typed.lastElementChild;
+    if (last && !last.classList.contains("pill")) { last.remove(); return; }
+  }
+  const el = document.createElement("span");
+  if (isText) {
+    el.textContent = d.k === "SPACE" ? " " : d.letter && m.includes("SHIFT") ? d.l.toUpperCase() : d.l;
+  } else {
+    el.className = "pill";
+    const key = d.letter ? d.l.toUpperCase() : d.l;
+    el.textContent = combo ? [...m.map((k) => MOD_LABEL[k]), key].join("+") : key;
+  }
+  el.addEventListener("animationend", () => el.remove());
+  typed.appendChild(el);
+  // Keep it on one line: the oldest characters make room for new ones.
+  while (typed.scrollWidth > typed.clientWidth + 1 && typed.firstElementChild !== el) typed.firstElementChild.remove();
+}
 renderKbd();
 // Re-layout when the phone is turned.
 if (wide.addEventListener) wide.addEventListener("change", renderKbd); else wide.addListener(renderKbd);
@@ -450,7 +500,7 @@ const HOLD_MS = 450;
 for (const [id, msg] of Object.entries(QUICK)) {
   const btn = document.getElementById(id);
   if (id === "esc" || id === "enter") {
-    btn.addEventListener("pointerdown", (e) => { e.preventDefault(); send(msg); });
+    btn.addEventListener("pointerdown", (e) => { e.preventDefault(); keyDown(e.pointerId, msg.k); });
     continue;
   }
   let timer = null;
