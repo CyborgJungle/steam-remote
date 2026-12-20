@@ -324,6 +324,9 @@ STATIC = {
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
     "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+    # Autocorrect word lists (FrequencyWords, CC BY-SA 4.0), loaded by the phone page.
+    "/words-en.txt": ("words-en.txt", "text/plain; charset=utf-8"),
+    "/words-nl.txt": ("words-nl.txt", "text/plain; charset=utf-8"),
 }
 
 
@@ -440,6 +443,8 @@ class Server:
             # connected") while the Steam Machine is off or asleep. A newer page is
             # picked up through the version check on the WebSocket.
             cache = "max-age=31536000"
+        elif entry[0].startswith("words-"):
+            cache = "max-age=31536000"  # the page asks for them with its version in the URL
         await self._respond(writer, 200, body, entry[1], f"Cache-Control: {cache}\r\n")
 
     async def _websocket(self, reader, writer, url, headers):

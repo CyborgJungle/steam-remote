@@ -39,6 +39,8 @@ async def start(tmp_path):
     (tmp_path / "manifest.json").write_text("{}")
     for name in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
         (tmp_path / name).write_bytes(b"\x89PNG")
+    for lang in ("en", "nl"):
+        (tmp_path / f"words-{lang}.txt").write_text("# list\nthe\n")
     FakeDev.created = []
     srv = sr.Server(TOKEN, tmp_path, device_factory=FakeDev)
     await srv.start("127.0.0.1", 0)
@@ -240,6 +242,18 @@ def test_page_may_be_kept_by_the_phone(tmp_path):
         assert "cache-control: max-age=" in head
         max_age = int(head.split("max-age=", 1)[1].split()[0].split(",")[0])
         assert max_age >= 30 * 24 * 3600
+        srv.close()
+    run(go())
+
+
+def test_word_lists_are_kept_by_the_phone(tmp_path):
+    # The page asks for them with its version in the URL, so they can be kept for good.
+    async def go():
+        srv = await start(tmp_path)
+        resp = await http_get(srv.port, "/words-en.txt?v=abc")
+        head = resp.split(b"\r\n\r\n", 1)[0].decode().lower()
+        assert head.startswith("http/1.1 200") and "text/plain" in head
+        assert "cache-control: max-age=31536000" in head
         srv.close()
     run(go())
 

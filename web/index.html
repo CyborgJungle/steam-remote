@@ -43,6 +43,7 @@
     align-items:center; justify-content:center; overflow:hidden; white-space:pre;
     pointer-events:none; color:var(--fg); font-size:20px; }
   #typed > span { flex:none; animation:typed-fade 7s ease-in forwards; }  /* ~3.5 s visible, then ~3.5 s fade */
+  #typed .fixed { color:var(--accent); }
   #typed .pill { font-size:12px; padding:3px 7px; margin:0 3px; border-radius:6px; background:var(--key2); }
   @keyframes typed-fade { 0%, 50% { opacity:1; } 100% { opacity:0; } }
   #status { position:absolute; top:0; right:0; bottom:0; left:0; display:flex; flex-direction:column;
@@ -250,6 +251,7 @@ function centroid(list) {
 pad.addEventListener("touchstart", (e) => {
   e.preventDefault();
   hint.style.opacity = "0";
+  acReset();               // a click may move the cursor: start a fresh word
   for (const t of e.changedTouches) {
     const z = t.target.closest(".zone");
     const zone = z ? z.id : "pad";
@@ -333,6 +335,144 @@ function touchEnd(e) {
 pad.addEventListener("touchend", touchEnd, { passive: false });
 pad.addEventListener("touchcancel", touchEnd, { passive: false });
 
+// ---- autocorrect -----------------------------------------------------------------
+// When a word ends (space, Enter, . , ? ! : ;) and it isn't a known word, but a common word
+// is one small slip away (a neighbouring key, two letters swapped, a letter too many or
+// missing), the word is erased on the Steam Machine and typed again correctly. Backspace
+// right after puts your own word back, and that word is left alone from then on.
+// It all runs on the phone; the word lists come from the Steam Machine once.
+const langTags = navigator.languages || [navigator.language || "en"];
+const phoneLangs = langTags.map((l) => l.slice(0, 2).toLowerCase());
+// Dutch too on a Dutch phone, or in the Netherlands / Belgium (an English phone there still
+// gets Dutch typed on it, and Dutch words must not be "corrected" into English ones).
+const inNlBe = langTags.some((l) => /-(NL|BE)$/i.test(l)) ||
+  /^Europe\/(Amsterdam|Brussels)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
+const AC_LANGS = ["en", ...(phoneLangs.includes("nl") || inNlBe ? ["nl"] : [])];
+const AC_DEFAULT = ["en", "nl"].includes(phoneLangs[0]);  // on if we have the phone's language
+const AC_MAX_RANK = 20000;   // only correct into reasonably common words
+const AC_MAX_SCORE = 4000;   // ...and only for a likely slip (lower = more common, more likely)
+const AC_RARE = 50;          // a rare known word (the lists hold some misspellings, like "realy")
+                             // is only fixed into a word at least this many times more common
+const CONTRACTIONS = Object.fromEntries(("dont:don't cant:can't wont:won't im:I'm ive:I've " +
+  "youre:you're youve:you've youll:you'll thats:that's whats:what's wheres:where's " +
+  "theres:there's heres:here's hes:he's shes:she's whos:who's isnt:isn't arent:aren't " +
+  "wasnt:wasn't werent:weren't doesnt:doesn't didnt:didn't hasnt:hasn't havent:haven't " +
+  "hadnt:hadn't wouldnt:wouldn't couldnt:couldn't shouldnt:shouldn't theyre:they're " +
+  "theyve:they've theyll:they'll itll:it'll aint:ain't yall:y'all").split(" ").map((p) => p.split(":")));
+const ac = {
+  on: localStorage.getItem("ac") === null ? AC_DEFAULT : localStorage.getItem("ac") === "1",
+  words: null, loading: false,  // word -> rank (0 = most common)
+  learned: new Set(JSON.parse(localStorage.getItem("acLearned") || "[]")),
+  word: "",                     // the word being typed; null = not sure what's there, leave it
+  last: null,                   // the fix just made: Backspace now undoes it
+};
+function acReset(word = "") { ac.word = word; ac.last = null; }
+
+async function acLoad() {
+  if (ac.words || ac.loading || !ac.on) return;
+  ac.loading = true;
+  const words = new Map();
+  try {
+    for (const lang of AC_LANGS) {
+      const r = await fetch(`words-${lang}.txt?v=${VERSION}`);
+      if (!r.ok) continue;
+      let rank = 0;
+      for (const w of (await r.text()).split("\n")) {
+        if (!w || w[0] === "#") continue;
+        if (!(words.get(w) <= rank)) words.set(w, rank);
+        rank++;
+      }
+    }
+  } catch (e) { /* Steam Machine not reachable: try again next time */ }
+  ac.loading = false;
+  if (words.size) ac.words = words;
+}
+
+// Where each letter sits on the keyboard, to know which keys are neighbours.
+const KEY_POS = {};
+["qwertyuiop", "asdfghjkl", "zxcvbnm"].forEach((row, r) =>
+  [...row].forEach((c, i) => { KEY_POS[c] = [r, i + [0, 0.5, 1.5][r]]; }));
+function near(a, b) {
+  const p = KEY_POS[a], q = KEY_POS[b];
+  return !!p && !!q && a !== b && Math.abs(p[0] - q[0]) <= 1 && Math.abs(p[1] - q[1]) <= 1;
+}
+// Every word one slip away from w: [word, a likely slip?, changes the first letter?]
+function* slips(w) {
+  const A = "abcdefghijklmnopqrstuvwxyz";
+  for (let i = 0; i <= w.length; i++) {
+    const a = w.slice(0, i), b = w.slice(i), x = b[0], first = i === 0;
+    if (x) {
+      const prev = a.slice(-1), next = b[1] || "";
+      yield [a + b.slice(1), x === prev || x === next || near(x, prev) || near(x, next), first]; // extra
+      if (next) yield [a + next + x + b.slice(2), true, first];                                 // swapped
+      for (const c of A) if (c !== x) yield [a + c + b.slice(1), near(x, c), first];            // wrong key
+    }
+    for (const c of A) yield [a + c + b, false, first];                                         // missing
+  }
+}
+function acFix(word) {
+  const lower = word.toLowerCase();
+  if (lower === "i") return "I";
+  if (word.length < 3 || word.length > 24 || ac.learned.has(lower)) return null;
+  if (word.slice(1) !== lower.slice(1)) return null;     // CAPS or MiXeD: typed on purpose
+  let best = CONTRACTIONS[lower] || null;
+  if (!best) {
+    const own = ac.words.get(lower);
+    let score = own === undefined ? AC_MAX_SCORE : Math.min(AC_MAX_SCORE, own / AC_RARE);
+    for (const [c, likely, first] of slips(lower)) {
+      const r = ac.words.get(c);
+      if (r === undefined || r > AC_MAX_RANK) continue;
+      const s = (r + 50) * (likely ? 1 : 3) * (first ? 2 : 1);
+      if (s < score) { score = s; best = c; }
+    }
+  }
+  if (!best) return null;
+  return word[0] !== lower[0] ? best[0].toUpperCase() + best.slice(1) : best;
+}
+
+// Called for each key of the on-screen keyboard before it is sent. Returns true when
+// the key was used up here (Backspace undoing a fix).
+function acKey(d, m) {
+  const last = ac.last;
+  ac.last = null;
+  if (m.some((k) => k !== "SHIFT")) { ac.word = null; return false; }      // a shortcut
+  const now = performance.now();
+  for (const [, since] of heldKeys.values()) if (now - since > 250) ac.word = null;  // game-like
+  if (d.k === "BACKSPACE") {
+    if (last) { acUndo(last); return true; }
+    ac.word = ac.word ? ac.word.slice(0, -1) : null;   // past the word's start: unknown text
+    return false;
+  }
+  if (d.letter) {
+    if (ac.word !== null) ac.word += m.includes("SHIFT") ? d.l.toUpperCase() : d.l;
+    return false;
+  }
+  if (d.k === "SPACE" || d.k === "ENTER" || ("shift" in d && ".,?!:;".includes(d.l))) {
+    const word = ac.word;
+    ac.word = "";
+    const fixed = ac.on && ac.words && word ? acFix(word) : null;
+    if (fixed && fixed !== word) {
+      for (let i = 0; i < word.length; i++) send({ t: "k", k: "BACKSPACE" });
+      send({ t: "txt", s: fixed });
+      dropTyped(word.length);
+      for (const ch of fixed) addTyped(ch, "fixed");
+      if (d.k !== "ENTER") ac.last = { word, fixed };   // after Enter there's no going back
+    }
+    return false;
+  }
+  ac.word = d.k === "TAB" ? "" : null;   // digits, symbols, arrows, Del...: leave that word be
+  return false;
+}
+function acUndo({ word, fixed }) {
+  for (let i = 0; i <= fixed.length; i++) send({ t: "k", k: "BACKSPACE" });  // the fix and its space
+  send({ t: "txt", s: word });
+  ac.learned.add(word.toLowerCase());
+  localStorage.setItem("acLearned", JSON.stringify([...ac.learned].slice(-500)));
+  ac.word = word;
+  dropTyped(fixed.length + 1);
+  for (const ch of word) addTyped(ch);
+}
+
 // ---- keyboard -------------------------------------------------------------------
 // A phone-style keyboard (max 10 keys a row). "123" / "#+=" switch to numbers and
 // symbols like on iPhone/Android; the circle button adds PC rows: F1-F12, Tab, Alt, ❖, Del, arrows.
@@ -371,7 +511,7 @@ const PAGES = {
 };
 const F_KEYS = Array.from({ length: 12 }, (_, i) => K(`F${i + 1}`, `F${i + 1}`));
 const PC_KEYS = [K("TAB", "Tab", 1.25), MOD("ALT", "Alt", 1.25), MOD("SUPER", "❖"), K("DELETE", "Del"),
-  K("LEFT", "←"), K("UP", "↑"), K("DOWN", "↓"), K("RIGHT", "→")];
+  K("LEFT", "←"), K("UP", "↑"), K("DOWN", "↓"), K("RIGHT", "→"), { toggle: "ac", l: "Auto", w: 1.25 }];
 // Upright: F1-F6, F7-F12 and the PC keys as three extra rows on top.
 // On its side the screen is short but wide: one F-row, PC keys join the bottom row.
 const wide = matchMedia("(orientation: landscape) and (max-height: 500px)");
@@ -408,6 +548,12 @@ function renderKbd() {
         b.classList.toggle("on", mods.has(d.k) || (d.k === "SHIFT" && kb.caps));
         b.classList.toggle("lock", d.k === "SHIFT" && kb.caps);
       }
+      if (d.toggle) {                 // autocorrect on / off
+        b.dataset.toggle = d.toggle;
+        b.setAttribute("aria-label", "Autocorrect");
+        b.classList.add("mod");
+        b.classList.toggle("on", ac.on);
+      }
       b.def = d;
       div.appendChild(b);
     }
@@ -416,6 +562,12 @@ function renderKbd() {
 }
 
 function pressKey(d, pid) {
+  if (d.toggle) {
+    ac.on = !ac.on;
+    localStorage.setItem("ac", ac.on ? "1" : "0");
+    acLoad();
+    return renderKbd();
+  }
   if (d.page) { kb.page = d.page; return renderKbd(); }
   if (d.k === "SHIFT") {          // tap = next key, quick double tap = caps lock
     const now = performance.now();
@@ -429,8 +581,10 @@ function pressKey(d, pid) {
   if (d.mod) { if (mods.has(d.k)) mods.delete(d.k); else mods.add(d.k); return renderKbd(); }
   const shift = d.shift || (d.letter && kb.caps);
   const m = MOD_ORDER.filter((k) => mods.has(k) || (k === "SHIFT" && shift));
-  keyDown(pid, d.k, m);
-  showTyped(d, m);
+  if (!acKey(d, m)) {
+    keyDown(pid, d.k, m);
+    showTyped(d, m);
+  }
   if (mods.size) { mods.clear(); renderKbd(); }
 }
 kbd.addEventListener("pointerdown", (e) => {
@@ -443,16 +597,18 @@ kbd.addEventListener("pointerdown", (e) => {
 // Keys go down when touched and up when the finger lifts, so a key can be held (the
 // Steam Machine repeats it) and several can be down at once. Tracked per finger, not
 // per button: the keyboard redraws when Shift or Ctrl changes.
-const heldKeys = new Map();    // pointer id -> key name
+const heldKeys = new Map();    // pointer id -> [key name, when it went down]
 function keyDown(pid, k, m) {
   keyUp(pid);
-  heldKeys.set(pid, k);
+  heldKeys.set(pid, [k, performance.now()]);
   send(m && m.length ? { t: "kd", k, m } : { t: "kd", k });
 }
 function keyUp(pid) {
-  if (!heldKeys.has(pid)) return;
-  send({ t: "ku", k: heldKeys.get(pid) });
+  const held = heldKeys.get(pid);
+  if (!held) return;
+  send({ t: "ku", k: held[0] });
   heldKeys.delete(pid);
+  if (performance.now() - held[1] > 500) acReset(null);  // held long: it repeated
 }
 for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, (e) => keyUp(e.pointerId));
 
@@ -467,18 +623,28 @@ function showTyped(d, m) {
     const last = typed.lastElementChild;
     if (last && !last.classList.contains("pill")) { last.remove(); return; }
   }
-  const el = document.createElement("span");
   if (isText) {
-    el.textContent = d.k === "SPACE" ? " " : d.letter && m.includes("SHIFT") ? d.l.toUpperCase() : d.l;
+    addTyped(d.k === "SPACE" ? " " : d.letter && m.includes("SHIFT") ? d.l.toUpperCase() : d.l);
   } else {
-    el.className = "pill";
     const key = d.letter ? d.l.toUpperCase() : d.l;
-    el.textContent = combo ? [...m.map((k) => MOD_LABEL[k]), key].join("+") : key;
+    addTyped(combo ? [...m.map((k) => MOD_LABEL[k]), key].join("+") : key, "pill");
   }
+}
+function addTyped(text, cls) {
+  const el = document.createElement("span");
+  el.textContent = text;
+  if (cls) el.className = cls;
   el.addEventListener("animationend", () => el.remove());
   typed.appendChild(el);
   // Keep it on one line: the oldest characters make room for new ones.
   while (typed.scrollWidth > typed.clientWidth + 1 && typed.firstElementChild !== el) typed.firstElementChild.remove();
+}
+function dropTyped(n) {                              // remove the last n characters shown
+  for (let i = 0; i < n; i++) {
+    const last = typed.lastElementChild;
+    if (!last || last.classList.contains("pill")) return;
+    last.remove();
+  }
 }
 renderKbd();
 // Re-layout when the phone is turned.
@@ -499,6 +665,7 @@ const QUICK = {
 const HOLD_MS = 450;
 for (const [id, msg] of Object.entries(QUICK)) {
   const btn = document.getElementById(id);
+  btn.addEventListener("pointerdown", () => acReset());
   if (id === "esc" || id === "enter") {
     btn.addEventListener("pointerdown", (e) => { e.preventDefault(); keyDown(e.pointerId, msg.k); });
     continue;
@@ -530,6 +697,8 @@ toggle.addEventListener("pointerdown", (e) => {
   fullBtn.hidden = kbd.hidden;   // the circle only matters while the keyboard is open
   if (kbd.hidden) { kb.page = "abc"; mods.clear(); kb.caps = false; renderKbd(); }
   document.body.classList.toggle("kbd-open", !kbd.hidden);
+  acReset();
+  if (!kbd.hidden) acLoad();
   toggle.setAttribute("aria-label", kbd.hidden ? "Show keyboard" : "Hide keyboard");
 });
 // Empty circle = simple keyboard, filled circle = full keyboard (F-keys, Tab, Alt, ❖, Del, arrows).

@@ -311,3 +311,80 @@ def test_typing_preview_shows_keys_then_fades(server):
     assert 6000 <= res.pop("fadeMs") <= 9000  # fades slowly
     assert res == {"words": "hi A", "afterBackspace": "hi ", "special": "hi [Ctrl+C][F5][⏎]",
                    "after3s": "hi [Ctrl+C][F5][⏎]", "fullyVisible": True, "afterPause": ""}
+
+
+# ---- autocorrect ----
+BKSP, SPACE, SHIFT = 14, 57, 42
+T, E, H = 20, 18, 35
+
+
+def typed(server, keys, nl=False):
+    ev, res = scenario(server, "type:" + ("@nl:" if nl else "") + keys)
+    return downs(ev), res
+
+
+def test_autocorrect_fixes_a_typo_when_the_word_ends(server):
+    d, res = typed(server, "T,E,H,SPACE")
+    assert d == [T, E, H, BKSP, BKSP, BKSP, T, H, E, SPACE]   # "teh " becomes "the "
+    assert res == {"typed": "the ", "fixed": 3}                # shown, highlighted
+
+
+def test_autocorrect_leaves_real_words_alone(server):
+    d, _ = typed(server, "T,H,E,SPACE")
+    assert d == [T, H, E, SPACE]
+
+
+def test_autocorrect_keeps_a_capital(server):
+    d, _ = typed(server, "SHIFT,T,E,H,SPACE")
+    assert d == [SHIFT, T, E, H, BKSP, BKSP, BKSP, SHIFT, T, H, E, SPACE]
+
+
+def test_autocorrect_adds_apostrophes_and_capital_i(server):
+    d, _ = typed(server, "D,O,N,T,SPACE,I,SPACE")
+    assert d == [32, 24, 49, T, BKSP, BKSP, BKSP, BKSP, 32, 24, 49, 40, T, SPACE,
+                 23, BKSP, SHIFT, 23, SPACE]                  # don't, I
+
+
+def test_autocorrect_on_punctuation(server):
+    d, _ = typed(server, "T,E,H,PAGE=n123,DOT")
+    assert d == [T, E, H, BKSP, BKSP, BKSP, T, H, E, 52]       # "the."
+
+
+def test_backspace_right_after_a_fix_undoes_it_and_remembers(server):
+    d, _ = typed(server, "T,E,H,SPACE,BACKSPACE,SPACE,T,E,H,SPACE")
+    assert d == [T, E, H, BKSP, BKSP, BKSP, T, H, E, SPACE,
+                 BKSP, BKSP, BKSP, BKSP, T, E, H,             # back to "teh"
+                 SPACE, T, E, H, SPACE]                        # and left alone from now on
+
+
+def test_autocorrect_can_be_switched_off(server):
+    d, _ = typed(server, "FULL,AUTO,T,E,H,SPACE,AUTO,T,E,H,SPACE")
+    assert d == [T, E, H, SPACE,                               # off: left as typed
+                 T, E, H, BKSP, BKSP, BKSP, T, H, E, SPACE]    # on again: fixed
+
+
+def test_autocorrect_knows_dutch_on_a_dutch_phone(server):
+    d, _ = typed(server, "Z,I,J,SPACE", nl=True)
+    assert d == [44, 23, 36, SPACE]                            # zij is a word
+    d, res = typed(server, "A,L,L,E,M,A,L,SPACE", nl=True)
+    assert res["typed"].endswith("allemaal ")
+
+
+def test_autocorrect_stays_out_of_games(server):
+    ev, _ = scenario(server, "acmulti")
+    assert BKSP not in downs(ev)
+
+
+def test_autocorrect_fixes_misspellings_that_are_in_the_word_list(server):
+    _, res = typed(server, "R,E,A,L,Y,SPACE")             # "realy" is in the subtitles list
+    assert res["typed"] == "really "
+
+
+def test_autocorrect_leaves_names_alone_that_look_like_a_word(server):
+    _, res = typed(server, "SHIFT,E,L,D,E,N,SPACE", nl=True)   # not "Leden"
+    assert res == {"typed": "Elden ", "fixed": 0}
+
+
+def test_english_phone_in_the_netherlands_knows_dutch(server):
+    ev, res = scenario(server, "type:@ams:O,O,K,SPACE,W,I,L,SPACE")
+    assert BKSP not in downs(ev) and res["typed"] == "ook wil "

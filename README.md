@@ -123,7 +123,14 @@ press **several at once**, for example W and D in a game. What you type shows ju
 keyboard and slowly fades, so you can check it without looking up at the screen.
 
 Tap the **circle** next to the arrow for the PC keys: F1–F12, Tab, Alt, ❖ (Super, opens
-the app menu), Del and the arrow keys. A filled circle means the full keyboard is showing. The touchpad keeps working while the keyboard is open.
+the app menu), Del, the arrow keys and **Auto** (autocorrect on/off). A filled circle means the full keyboard is showing. The touchpad keeps working while the keyboard is open.
+
+**Autocorrect** fixes small typos when a word ends (space, Enter or punctuation), like
+*teh* → *the*, *becuase* → *because* or *dont* → *don't*. The fixed word lights up blue in
+the typing preview. Tap **⌫** right after to get your own word back, and that word is left
+alone from then on. It knows English, plus Dutch on a Dutch phone or in the Netherlands
+and Belgium. Turn it off with **Auto** in the full keyboard, for passwords, code or games.
+It runs on your phone; the Steam Machine only receives the corrected keys.
 
 Works on iPhone and Android, in portrait and landscape. Turn the phone sideways for a wider
 keyboard, which shows the F-keys in one row.
@@ -204,7 +211,12 @@ The browser tests need Node.js with Playwright and Chromium.
 
 The app icons are built from `tools/icon-source.png` with `python3 tools/make_icons.py` (needs Pillow).
 The screenshots in `docs/` are made with `node tools/screenshots.js`.
+The autocorrect word lists are rebuilt with `python3 tools/make_wordlists.py`.
 
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+The autocorrect word lists `web/words-en.txt` and `web/words-nl.txt` come from
+[FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave, built from
+OpenSubtitles 2018, and are licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

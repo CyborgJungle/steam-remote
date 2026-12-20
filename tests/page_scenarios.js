@@ -5,7 +5,10 @@ const { chromium, devices } = require('playwright');
 (async () => {
   const [url, scenario, deviceName = 'Pixel 7'] = process.argv.slice(2);
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ ...devices[deviceName] });
+  const locale = scenario.includes(':@nl') ? 'nl-NL' : 'en-US';
+  // ':@ams' = an English phone in the Netherlands.
+  const timezoneId = scenario.includes(':@ams') ? 'Europe/Amsterdam' : undefined;
+  const ctx = await browser.newContext({ ...devices[deviceName], locale, ...(timezoneId ? { timezoneId } : {}) });
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   page.on('pageerror', (e) => { console.error('PAGEERROR', e.message); process.exitCode = 3; });
@@ -241,6 +244,36 @@ const { chromium, devices } = require('playwright');
     }
     result = { whileConnected, opened, shownWhenOff, mentionsSteamMachine: /steam machine/i.test(text),
                recovered, shownAfterRecovery: opened ? await notice() : null };
+  } else if (scenario.startsWith('type:')) {
+    // type[:@nl]:KEY,KEY,...  Keys by data-key; PAGE=x, AUTO (autocorrect switch), FULL, WAIT.
+    const keys = scenario.split(':').pop().split(',');
+    await page.locator('#toggle').tap(); await page.waitForTimeout(150);
+    await page.waitForFunction(() => !ac.on || ac.words, null, { timeout: 5000 });
+    for (const k of keys) {
+      if (k === 'FULL') await page.locator('#full').tap();
+      else if (k === 'AUTO') await page.locator('#kbd [data-toggle="ac"]').tap();
+      else if (k === 'WAIT') await page.waitForTimeout(300);
+      else if (k.startsWith('PAGE=')) await page.locator(`#kbd [data-page="${k.slice(5)}"]`).tap();
+      else await page.locator(`#kbd [data-key="${k}"]`).tap();
+      await page.waitForTimeout(30);
+    }
+    result = await page.evaluate(() => ({
+      typed: [...document.querySelectorAll('#typed > span')].map((e) => e.textContent).join(''),
+      fixed: document.querySelectorAll('#typed .fixed').length,
+    }));
+  } else if (scenario === 'acmulti') {
+    // Game-like: w and d held together, then space. Nothing may be "corrected".
+    await page.locator('#toggle').tap(); await page.waitForTimeout(150);
+    await page.waitForFunction(() => ac.words, null, { timeout: 5000 });
+    const c = async (sel) => { const b = await page.locator(sel).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const pt = ([x, y], id) => ({ x, y, id });
+    const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+    const w = await c('#kbd [data-key="W"]'), a = await c('#kbd [data-key="A"]');
+    await send('touchStart', [pt(w, 0)]); await page.waitForTimeout(400);   // walking forward...
+    await send('touchStart', [pt(w, 0), pt(a, 1)]); await page.waitForTimeout(200);
+    await send('touchEnd', [pt(a, 1)]); await send('touchEnd', [pt(w, 0)]);
+    for (const k of ['S', 'D', 'SPACE']) await page.locator(`#kbd [data-key="${k}"]`).tap();
+    await page.waitForTimeout(150);
   } else if (scenario === 'multikey') {
     // Hold w, press d too, let go of d, then of w: both held at once.
     await page.locator('#toggle').tap(); await page.waitForTimeout(150);
