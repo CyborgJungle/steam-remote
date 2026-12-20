@@ -220,3 +220,22 @@ def test_release_all_lets_go_of_keys_modifiers_and_buttons():
 def test_bad_hold_messages_raise(msg):
     with pytest.raises(ValueError):
         ctl()[1].handle(msg)
+
+
+def test_typing_a_key_a_finger_still_holds_lets_go_of_it_first():
+    # Space pressed while the thumb is still on "h": the fix types "h" again. A second press of
+    # a key that is already down is ignored by the kernel, so it must go up first.
+    d, c = ctl()
+    c.handle({"t": "kd", "k": "H"})
+    c.handle({"t": "txt", "s": "he"})
+    c.handle({"t": "ku", "k": "H"})   # the finger lifts later: nothing more happens
+    H, E = sr.KEYS["H"], sr.KEYS["E"]
+    assert keys(d) == [(H, 1), (H, 0), (H, 1), (H, 0), (E, 1), (E, 0)]
+
+
+def test_text_is_not_typed_with_a_held_shift():
+    d, c = ctl()
+    c.handle({"t": "kd", "k": "SLASH", "m": ["SHIFT"]})   # "?" still held
+    c.handle({"t": "txt", "s": "a"})
+    assert keys(d)[-2:] == [(sr.KEYS["A"], 1), (sr.KEYS["A"], 0)]
+    assert (sr.KEY_LEFTSHIFT, 0) in keys(d)[:-2]          # Shift went up before the "a"

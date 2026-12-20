@@ -84,11 +84,6 @@
   /* the toolbar buttons always share the full width between them */
   #tools button { flex:1 1 0; min-width:0; height:40px; border:0; border-radius:12px; background:var(--key2);
     color:var(--fg); font:inherit; font-size:14px; padding:0; touch-action:manipulation; box-shadow:var(--shadow); }
-  /* suggestions while typing take the place of Copy / Paste / Esc / Enter, like a phone keyboard */
-  #sugg { flex:4 1 0; min-width:0; display:flex; gap:6px; }
-  #sugg[hidden], #sugg button[hidden], #tools.suggest .quick { display:none; }
-  #sugg button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 4px; font-size:15px; }
-  #sugg button.main { color:var(--accent); font-weight:600; }
   #tools button.held { background:var(--accent); color:#fff; }
   #full { flex-grow:.8; display:flex; align-items:center; justify-content:center; }
   #full[hidden] { display:none; }
@@ -143,7 +138,6 @@
   <div id="tools">
     <button id="toggle" aria-label="Show keyboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
     <button id="full" aria-label="Full keyboard" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg></button>
-    <div id="sugg" hidden><button></button><button></button><button></button></div>
     <button id="copy" class="quick">Copy</button>
     <button id="paste" class="quick">Paste</button>
     <button id="esc" class="quick">Esc</button>
@@ -357,8 +351,9 @@ const AC_LANGS = ["en", ...(phoneLangs.includes("nl") || inNlBe ? ["nl"] : [])];
 const AC_DEFAULT = ["en", "nl"].includes(phoneLangs[0]);  // on if we have the phone's language
 const AC_MAX_RANK = 20000;   // only correct into reasonably common words
 const AC_MAX_SCORE = 4000;   // ...and only for a likely slip (lower = more common, more likely)
-const AC_RARE = 50;          // a rare known word (the lists hold some misspellings, like "realy")
-                             // is only fixed into a word at least this many times more common
+const AC_RARE_FROM = 20000;  // real words more common than this are never changed
+const AC_RARE = 50;          // a rarer one (the lists hold some misspellings, like "realy")
+                             // only into a word at least this many times more common
 const CONTRACTIONS = Object.fromEntries(("dont:don't cant:can't wont:won't im:I'm ive:I've " +
   "youre:you're youve:you've youll:you'll thats:that's whats:what's wheres:where's " +
   "theres:there's heres:here's hes:he's shes:she's whos:who's isnt:isn't arent:aren't " +
@@ -372,7 +367,7 @@ const ac = {
   word: "",                     // the word being typed; null = not sure what's there, leave it
   last: null,                   // the fix just made: Backspace now undoes it
 };
-function acReset(word = "") { ac.word = word; ac.last = null; suggestMode(false); }  // runs after load only
+function acReset(word = "") { ac.word = word; ac.last = null; }
 
 async function acLoad() {
   if (ac.words || ac.loading || !ac.on) return;
@@ -391,7 +386,7 @@ async function acLoad() {
     }
   } catch (e) { /* Steam Machine not reachable: try again next time */ }
   ac.loading = false;
-  if (words.size) { ac.words = words; ac.sorted = [...words.keys()].sort(); }
+  if (words.size) ac.words = words;
 }
 
 // Where each letter sits on the keyboard, to know which keys are neighbours.
@@ -402,32 +397,54 @@ function near(a, b) {
   const p = KEY_POS[a], q = KEY_POS[b];
   return !!p && !!q && a !== b && Math.abs(p[0] - q[0]) <= 1 && Math.abs(p[1] - q[1]) <= 1;
 }
-// Every word one slip away from w: [word, a likely slip?, changes the first letter?]
+// Every word one slip away from w: [word, how likely (1 = very), changes the first letter?]
 function* slips(w) {
   const A = "abcdefghijklmnopqrstuvwxyz";
   for (let i = 0; i <= w.length; i++) {
     const a = w.slice(0, i), b = w.slice(i), x = b[0], first = i === 0;
+    const prev = a.slice(-1);
     if (x) {
-      const prev = a.slice(-1), next = b[1] || "";
-      yield [a + b.slice(1), x === prev || x === next || near(x, prev) || near(x, next), first]; // extra
-      if (next) yield [a + next + x + b.slice(2), true, first];                                 // swapped
-      for (const c of A) if (c !== x) yield [a + c + b.slice(1), near(x, c), first];            // wrong key
+      const next = b[1] || "";
+      // a letter too many: brushed a neighbouring key, or a key hit twice
+      yield [a + b.slice(1), x === prev || x === next || near(x, prev) || near(x, next) ? 1 : 3, first];
+      if (next) yield [a + next + x + b.slice(2), 1, first];                                    // swapped
+      for (const c of A) if (c !== x) yield [a + c + b.slice(1), near(x, c) ? 1 : 4, first];    // wrong key
     }
-    for (const c of A) yield [a + c + b, false, first];                                         // missing
+    // a letter missing: a doubled letter typed once is the most common, any other tap can be missed too
+    for (const c of A) yield [a + c + b, c === prev || c === x ? 1 : 1.5, first];
   }
 }
-// Words one slip away, best first: [[word, score], ...]. Lower score = more likely.
-function acRank(lower) {
+const AC_TWO_MIN = 5;          // two slips in one word: only for words this long or longer...
+const AC_TWO_RANK = 8000;      // ...and only into common words
+// Words one slip away (or two, with `two`), best first: [[word, score], ...]. Lower = more likely.
+function acRank(lower, two = false) {
   const seen = new Map();
-  for (const [c, likely, first] of slips(lower)) {
-    const r = ac.words.get(c);
-    if (r === undefined || r > AC_MAX_RANK) continue;
-    const s = (r + 50) * (likely ? 1 : 3) * (first ? 2 : 1);
-    if (!(seen.get(c) <= s)) seen.set(c, s);
+  for (const [c1, w1, first1] of slips(lower)) {
+    const weight = w1 * (first1 ? 2 : 1);
+    if (!two) {
+      const r = ac.words.get(c1);
+      if (r === undefined || r > AC_MAX_RANK) continue;
+      const s = (r + 50) * weight;
+      if (!(seen.get(c1) <= s)) seen.set(c1, s);
+      continue;
+    }
+    if (weight > 1) continue;                      // two slips: the first one a very likely one
+    for (const [c, w2, first] of slips(c1)) {
+      if (w2 > 1.5 || first || c.length < 3) continue;
+      const r = ac.words.get(c);
+      if (r === undefined || r > AC_TWO_RANK) continue;
+      const s = (r + 50) * weight * w2 * 6;
+      if (!(seen.get(c) <= s)) seen.set(c, s);
+    }
   }
   return [...seen].sort((a, b) => a[1] - b[1]);
 }
 const cased = (typedWord, w) => typedWord[0] !== typedWord[0].toLowerCase() ? w[0].toUpperCase() + w.slice(1) : w;
+// Only an ending added or taken away (voice / voiced, three / threes): both are real words.
+const sameStem = (a, b) => {
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  return l.startsWith(s) && !(l.length === s.length + 1 && l.slice(-1) === s.slice(-1));  // untill -> until is a typo
+};
 // What space will turn this word into, or null to leave it as typed.
 function acFix(word) {
   const lower = word.toLowerCase();
@@ -437,29 +454,22 @@ function acFix(word) {
   let best = CONTRACTIONS[lower] || null;
   if (!best) {
     const own = ac.words.get(lower);
+    // A real word stays, unless it's so rare it is probably a typo itself (the word lists
+    // come from subtitles and hold some, like "realy") and a far more common word is a slip away.
+    if (own !== undefined && own < AC_RARE_FROM) return null;
     const limit = own === undefined ? AC_MAX_SCORE : Math.min(AC_MAX_SCORE, own / AC_RARE);
-    const top = acRank(lower)[0];
+    const pick = (list) => list.find(([c]) => own === undefined || !sameStem(c, lower));
+    let top = pick(acRank(lower));
+    if (!(top && top[1] < limit) && own === undefined && lower.length >= AC_TWO_MIN) top = pick(acRank(lower, true));
     if (top && top[1] < limit) best = top[0];
   }
   return best && cased(word, best);
-}
-// The most common words that start with what's typed so far.
-function acComplete(word, n) {
-  const lower = word.toLowerCase(), list = ac.sorted;
-  let lo = 0, hi = list.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] < lower) lo = mid + 1; else hi = mid; }
-  const best = [];
-  for (let i = lo; i < list.length && list[i].startsWith(lower); i++) {
-    if (list[i] === lower) continue;
-    best.push(list[i]);
-    if (best.length > n) { best.sort((a, b) => ac.words.get(a) - ac.words.get(b)); best.pop(); }
-  }
-  return best.sort((a, b) => ac.words.get(a) - ac.words.get(b)).map((w) => cased(word, w));
 }
 
 // Change what was just typed from `from` into `to` with the fewest keys: only the part
 // that differs is erased and typed again. The preview shows the whole new word.
 function retype(from, to, cls) {
+  releaseKeys();   // a thumb still on the last letter must not swallow the fix
   let i = 0;
   while (i < from.length && i < to.length && from[i] === to[i]) i++;
   for (let n = from.length - i; n > 0; n--) send({ t: "k", k: "BACKSPACE" });
@@ -471,68 +481,6 @@ function acLearn(word) {
   ac.learned.add(word.toLowerCase());
   localStorage.setItem("acLearned", JSON.stringify([...ac.learned].slice(-500)));
 }
-
-// ---- suggestion bar: while you type, the toolbar shows what space will do ----------
-// [“your word”] [fix that space applies] [another option]   or   three ways to finish the word.
-// Tap your own word to keep it as typed. After a fix, your word stays there to take it back.
-const tools = document.getElementById("tools");
-const sugg = document.getElementById("sugg");
-let suggTimer = null;
-function suggestMode(on) {
-  clearTimeout(suggTimer);
-  tools.classList.toggle("suggest", on);
-  sugg.hidden = !on;
-}
-function acSlots() {
-  const word = ac.word;
-  if (word) {
-    const fix = acFix(word);
-    if (fix && fix !== word) {
-      const other = acRank(word.toLowerCase()).map(([c]) => cased(word, c)).find((c) => c !== fix)
-        || acComplete(word, 1)[0];
-      return [{ text: `“${word}”`, act: "keep" }, { text: fix, act: "use", main: true },
-              other && { text: other, act: "use" }];
-    }
-    const done = acComplete(word, 3).filter((w) => w !== word.toLowerCase());
-    // Nothing to offer: show your word (like a phone does) so the bar isn't blank.
-    return done.length ? done.map((w) => ({ text: w, act: "use" })) : [{ text: `“${word}”`, act: "keep" }];
-  }
-  if (ac.last) return [{ text: `“${ac.last.word}”`, act: "undo" }, { text: ac.last.fixed, main: true }];
-  return [];
-}
-function acRefresh() {
-  if (!ac.on || !ac.words || kbd.hidden) return suggestMode(false);
-  suggestMode(true);
-  const items = acSlots();
-  [...sugg.children].forEach((b, i) => {
-    const it = items[i] || null;
-    b.item = it;
-    b.textContent = it ? it.text : "";
-    b.hidden = !it;                        // no empty boxes
-    b.classList.toggle("main", !!(it && it.main));
-  });
-  // Between words, the usual buttons come back once you stop typing.
-  if (!ac.word) suggTimer = setTimeout(() => suggestMode(false), 2500);
-}
-sugg.addEventListener("pointerdown", (e) => {
-  const b = e.target.closest("button");
-  e.preventDefault();
-  const it = b && b.item;
-  if (!it || !it.act) return;
-  const word = ac.word;
-  if (it.act === "keep") {                 // exactly as typed, then a space
-    send({ t: "k", k: "SPACE" });
-    addTyped(" ");
-    acLearn(word);
-    ac.word = ""; ac.last = null;
-  } else if (it.act === "use") {           // this word instead, then a space
-    retype(word, it.text + " ", "fixed");
-    ac.word = ""; ac.last = { word, fixed: it.text };
-  } else if (it.act === "undo") {          // take the fix back, keep the space
-    acUndo(ac.last, true);
-  }
-  acRefresh();
-});
 
 // Called for each key of the on-screen keyboard before it is sent. Returns true when
 // the key was used up here (Backspace undoing a fix).
@@ -664,7 +612,6 @@ function pressKey(d, pid) {
     ac.on = !ac.on;
     localStorage.setItem("ac", ac.on ? "1" : "0");
     acLoad();
-    if (!ac.on) suggestMode(false);
     return renderKbd();
   }
   if (d.page) { kb.page = d.page; return renderKbd(); }
@@ -684,7 +631,6 @@ function pressKey(d, pid) {
     keyDown(pid, d.k, m);
     showTyped(d, m);
   }
-  acRefresh();
   if (mods.size) { mods.clear(); renderKbd(); }
 }
 kbd.addEventListener("pointerdown", (e) => {
@@ -711,6 +657,10 @@ function keyUp(pid) {
   if (performance.now() - held[1] > 500) acReset(null);  // held long: it repeated
 }
 for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, (e) => keyUp(e.pointerId));
+function releaseKeys() {       // let go of every key a finger is still on (its lift does nothing)
+  for (const [k] of heldKeys.values()) send({ t: "ku", k });
+  heldKeys.clear();
+}
 
 // ---- typing preview: what you type shows above the keyboard, then slowly fades ----
 const typed = document.getElementById("typed");

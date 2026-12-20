@@ -398,41 +398,50 @@ def snaps(server, keys, **kw):
     return downs(ev), res["snaps"]
 
 
-def test_bar_shows_what_space_will_do_while_typing(server):
-    _, (s,) = snaps(server, "T,E,H,SNAP")
-    assert s["slots"][:2] == ["“teh”", "the*"]      # your own word, and the fix space applies
-    assert s["quick"] is False                      # suggestions take the place of Copy/Paste/Esc/Enter
+def screen(events):
+    """The text the Steam Machine ends up with. Like the real kernel, a press of a key that
+    is already down is dropped."""
+    names = {getattr(sr, n): n for n in dir(sr) if n.startswith("KEY_")}
+    letters = {code: ch for ch, (code, shift) in sr.CHAR_MAP.items() if not shift}
+    down, out = set(), []
+    for t, c, v in events:
+        if t != sr.EV_KEY:
+            continue
+        if not v:
+            down.discard(c)
+            continue
+        if c in down:
+            continue                      # already down: the kernel ignores it
+        down.add(c)
+        if c == BKSP:
+            out = out[:-1]
+        elif c in letters:
+            ch = letters[c]
+            out.append(ch.upper() if sr.KEY_LEFTSHIFT in down else ch)
+        elif names.get(c) not in ("KEY_LEFTSHIFT",):
+            out.append(f"<{names.get(c, c)}>")
+    return "".join(out)
 
 
-def test_tap_your_own_word_to_keep_it(server):
-    d, _ = snaps(server, "T,E,H,SLOT=0,T,E,H,SPACE")
-    assert d == [T, E, H, SPACE, T, E, H, SPACE]    # kept, with a space, and remembered
+def test_fast_thumbs_still_get_the_fix(server):
+    # Space pressed while the thumb is still on the last letter (very common when typing fast):
+    # the fix must still come out right, not "te ".
+    ev, _ = scenario(server, "type:T,E,H+SPACE,W,A,S+SPACE")
+    assert screen(ev) == "the was "
+    ev, _ = scenario(server, "type:I+SPACE,D,O,N,T+SPACE")
+    assert screen(ev) == "I don't "
 
 
-def test_tap_a_suggestion_to_finish_the_word(server):
-    _, (s,) = snaps(server, "B,E,C,A,SNAP")
-    assert s["slots"][0] == "because"
-    d, _ = snaps(server, "B,E,C,A,SLOT=0")
-    assert d == [48, 18, 46, 30, 22, 31, 18, SPACE]  # only "use " is typed
+def test_real_words_are_never_changed(server):
+    ev, _ = scenario(server, "type:T,H,U,S,SPACE,T,I,M,E,R,SPACE,V,O,I,C,E,D,SPACE")
+    assert screen(ev) == "thus timer voiced "      # not "this time voice"
 
 
-def test_bar_offers_your_word_back_after_a_fix(server):
-    d, (s,) = snaps(server, "T,E,H,SPACE,SNAP,SLOT=0")
-    assert s["slots"][0] == "“teh”"
-    assert d == [T, E, H, BKSP, BKSP, H, E, SPACE,
-                 BKSP, BKSP, BKSP, E, H, SPACE]       # "the " back to "teh "
+def test_a_missed_letter_is_fixed(server):
+    ev, _ = scenario(server, "type:J,S,T,SPACE,P,R,O,B,A,L,Y,SPACE,T,O,M,O,R,O,W,SPACE")
+    assert screen(ev) == "just probably tomorrow "
 
 
-def test_buttons_come_back_when_you_stop_typing(server):
-    _, (typing, idle) = snaps(server, "T,H,E,SPACE,SNAP,IDLE,SNAP")
-    assert typing["quick"] is False and idle["quick"] is True
-    _, (s,) = snaps(server, "T,H,E,PAD,SNAP")         # touching the touchpad too
-    assert s["quick"] is True
-
-
-@pytest.mark.parametrize("device", ["iPhone SE", "iPhone SE landscape"])
-def test_bar_fits_small_screens(server, device):
-    _, (three, own) = snaps(server, "FULL,T,E,H,SNAP,SPACE,D,E,F,I,N,A,T,E,L,SNAP", device=device)
-    assert three["fits"] and len(three["slots"]) == 3
-    # nothing to suggest: no empty boxes, just your own word
-    assert own["fits"] and own["slots"] == ["“definatel”"]
+def test_toolbar_keeps_its_buttons_while_typing(server):
+    _, (typing, after) = snaps(server, "T,E,H,SNAP,SPACE,SNAP")
+    assert typing["quick"] and after["quick"]   # Copy, Paste, Esc, Enter always stay

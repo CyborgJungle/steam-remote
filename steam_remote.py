@@ -259,6 +259,8 @@ class Controller:
         s = msg.get("s")
         if not isinstance(s, str) or len(s) > MAX_TEXT:
             raise ValueError("bad text")
+        for code in list(self._held):   # text is typed as is: no held key or Shift in the way
+            self._let_go(code)
         for ch in s:
             hit = CHAR_MAP.get(ch)
             if hit is None:
@@ -272,6 +274,8 @@ class Controller:
                 self.dev.syn()
 
     def _tap(self, code):
+        if code in self._held:      # still held by a finger: a second press would be ignored
+            self._let_go(code)
         self.dev.emit(EV_KEY, code, 1)
         self.dev.syn()
         self.dev.emit(EV_KEY, code, 0)

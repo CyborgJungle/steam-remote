@@ -246,27 +246,28 @@ const { chromium, devices } = require('playwright');
                recovered, shownAfterRecovery: opened ? await notice() : null };
   } else if (scenario.startsWith('type:')) {
     // type[:@nl]:KEY,KEY,...  Keys by data-key; PAGE=x, AUTO (autocorrect switch), FULL, WAIT,
-    // SLOT=n (tap suggestion n), PAD (tap the touchpad), IDLE (stop typing a while), SNAP (record the bar).
+    // PAD (tap the touchpad), SNAP (record the toolbar). A+B = fast thumbs: B is pressed while
+    // the finger is still on A, then both lift.
     const keys = scenario.split(':').pop().split(',');
     await page.locator('#toggle').tap(); await page.waitForTimeout(150);
     await page.waitForFunction(() => !ac.on || ac.words, null, { timeout: 5000 });
     const snaps = [];
-    const snap = () => page.evaluate(() => {
-      const vis = (e) => e.offsetParent !== null;
-      const slots = [...document.querySelectorAll('#sugg button')].filter(vis);
-      const tools = [...document.querySelectorAll('#tools button')].filter(vis).map((b) => b.getBoundingClientRect());
-      return {
-        slots: slots.map((b) => b.textContent + (b.classList.contains('main') ? '*' : '')),
-        quick: vis(document.getElementById('copy')),
-        fits: document.documentElement.scrollWidth <= innerWidth && tools.every((q) => q.left >= 0 && q.right <= innerWidth + 0.5)
-          && slots.every((b) => b.getBoundingClientRect().width >= 40),
-      };
-    });
+    const snap = () => page.evaluate(() => ({
+      quick: ['copy', 'paste', 'esc', 'enter'].every((id) => document.getElementById(id).offsetParent !== null),
+    }));
+    const centre = async (k) => { const b = await page.locator(`#kbd [data-key="${k}"]`).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
     for (const k of keys) {
       if (k === 'SNAP') { snaps.push(await snap()); continue; }
-      if (k.startsWith('SLOT=')) { await page.locator('#sugg button').nth(Number(k.slice(5))).tap(); await page.waitForTimeout(30); continue; }
       if (k === 'PAD') { await page.touchscreen.tap(60, 120); await page.waitForTimeout(400); continue; }
-      if (k === 'IDLE') { await page.waitForTimeout(3200); continue; }
+      if (k.includes('+')) {
+        const [a, b] = await Promise.all(k.split('+').map(centre));
+        await touch('touchStart', [{ ...a, id: 0 }]); await page.waitForTimeout(40);
+        await touch('touchStart', [{ ...a, id: 0 }, { ...b, id: 1 }]); await page.waitForTimeout(40);
+        await touch('touchEnd', [{ ...a, id: 0 }]); await page.waitForTimeout(20);
+        await touch('touchEnd', [{ ...b, id: 1 }]); await page.waitForTimeout(30);
+        continue;
+      }
       if (k === 'FULL') await page.locator('#full').tap();
       else if (k === 'AUTO') await page.locator('#kbd [data-toggle="ac"]').tap();
       else if (k === 'WAIT') await page.waitForTimeout(300);
