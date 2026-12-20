@@ -245,11 +245,28 @@ const { chromium, devices } = require('playwright');
     result = { whileConnected, opened, shownWhenOff, mentionsSteamMachine: /steam machine/i.test(text),
                recovered, shownAfterRecovery: opened ? await notice() : null };
   } else if (scenario.startsWith('type:')) {
-    // type[:@nl]:KEY,KEY,...  Keys by data-key; PAGE=x, AUTO (autocorrect switch), FULL, WAIT.
+    // type[:@nl]:KEY,KEY,...  Keys by data-key; PAGE=x, AUTO (autocorrect switch), FULL, WAIT,
+    // SLOT=n (tap suggestion n), PAD (tap the touchpad), IDLE (stop typing a while), SNAP (record the bar).
     const keys = scenario.split(':').pop().split(',');
     await page.locator('#toggle').tap(); await page.waitForTimeout(150);
     await page.waitForFunction(() => !ac.on || ac.words, null, { timeout: 5000 });
+    const snaps = [];
+    const snap = () => page.evaluate(() => {
+      const vis = (e) => e.offsetParent !== null;
+      const slots = [...document.querySelectorAll('#sugg button')].filter(vis);
+      const tools = [...document.querySelectorAll('#tools button')].filter(vis).map((b) => b.getBoundingClientRect());
+      return {
+        slots: slots.map((b) => b.textContent + (b.classList.contains('main') ? '*' : '')),
+        quick: vis(document.getElementById('copy')),
+        fits: document.documentElement.scrollWidth <= innerWidth && tools.every((q) => q.left >= 0 && q.right <= innerWidth + 0.5)
+          && slots.every((b) => b.getBoundingClientRect().width >= 40),
+      };
+    });
     for (const k of keys) {
+      if (k === 'SNAP') { snaps.push(await snap()); continue; }
+      if (k.startsWith('SLOT=')) { await page.locator('#sugg button').nth(Number(k.slice(5))).tap(); await page.waitForTimeout(30); continue; }
+      if (k === 'PAD') { await page.touchscreen.tap(60, 120); await page.waitForTimeout(400); continue; }
+      if (k === 'IDLE') { await page.waitForTimeout(3200); continue; }
       if (k === 'FULL') await page.locator('#full').tap();
       else if (k === 'AUTO') await page.locator('#kbd [data-toggle="ac"]').tap();
       else if (k === 'WAIT') await page.waitForTimeout(300);
@@ -261,6 +278,7 @@ const { chromium, devices } = require('playwright');
       typed: [...document.querySelectorAll('#typed > span')].map((e) => e.textContent).join(''),
       fixed: document.querySelectorAll('#typed .fixed').length,
     }));
+    result.snaps = snaps;
   } else if (scenario === 'acmulti') {
     // Game-like: w and d held together, then space. Nothing may be "corrected".
     await page.locator('#toggle').tap(); await page.waitForTimeout(150);

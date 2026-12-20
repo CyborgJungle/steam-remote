@@ -318,14 +318,15 @@ BKSP, SPACE, SHIFT = 14, 57, 42
 T, E, H = 20, 18, 35
 
 
-def typed(server, keys, nl=False):
-    ev, res = scenario(server, "type:" + ("@nl:" if nl else "") + keys)
+def typed(server, keys, nl=False, device=None):
+    ev, res = scenario(server, "type:" + ("@nl:" if nl else "") + keys, device=device)
+    res.pop("snaps", None) if not res.get("snaps") else None
     return downs(ev), res
 
 
 def test_autocorrect_fixes_a_typo_when_the_word_ends(server):
     d, res = typed(server, "T,E,H,SPACE")
-    assert d == [T, E, H, BKSP, BKSP, BKSP, T, H, E, SPACE]   # "teh " becomes "the "
+    assert d == [T, E, H, BKSP, BKSP, H, E, SPACE]   # "teh " becomes "the ": only "eh" retyped
     assert res == {"typed": "the ", "fixed": 3}                # shown, highlighted
 
 
@@ -336,31 +337,31 @@ def test_autocorrect_leaves_real_words_alone(server):
 
 def test_autocorrect_keeps_a_capital(server):
     d, _ = typed(server, "SHIFT,T,E,H,SPACE")
-    assert d == [SHIFT, T, E, H, BKSP, BKSP, BKSP, SHIFT, T, H, E, SPACE]
+    assert d == [SHIFT, T, E, H, BKSP, BKSP, H, E, SPACE]
 
 
 def test_autocorrect_adds_apostrophes_and_capital_i(server):
     d, _ = typed(server, "D,O,N,T,SPACE,I,SPACE")
-    assert d == [32, 24, 49, T, BKSP, BKSP, BKSP, BKSP, 32, 24, 49, 40, T, SPACE,
-                 23, BKSP, SHIFT, 23, SPACE]                  # don't, I
+    assert d == [32, 24, 49, T, BKSP, 40, T, SPACE,         # don't
+                 23, BKSP, SHIFT, 23, SPACE]                  # I
 
 
 def test_autocorrect_on_punctuation(server):
     d, _ = typed(server, "T,E,H,PAGE=n123,DOT")
-    assert d == [T, E, H, BKSP, BKSP, BKSP, T, H, E, 52]       # "the."
+    assert d == [T, E, H, BKSP, BKSP, H, E, 52]                # "the."
 
 
 def test_backspace_right_after_a_fix_undoes_it_and_remembers(server):
     d, _ = typed(server, "T,E,H,SPACE,BACKSPACE,SPACE,T,E,H,SPACE")
-    assert d == [T, E, H, BKSP, BKSP, BKSP, T, H, E, SPACE,
-                 BKSP, BKSP, BKSP, BKSP, T, E, H,             # back to "teh"
+    assert d == [T, E, H, BKSP, BKSP, H, E, SPACE,
+                 BKSP, BKSP, BKSP, E, H,                       # back to "teh"
                  SPACE, T, E, H, SPACE]                        # and left alone from now on
 
 
 def test_autocorrect_can_be_switched_off(server):
     d, _ = typed(server, "FULL,AUTO,T,E,H,SPACE,AUTO,T,E,H,SPACE")
     assert d == [T, E, H, SPACE,                               # off: left as typed
-                 T, E, H, BKSP, BKSP, BKSP, T, H, E, SPACE]    # on again: fixed
+                 T, E, H, BKSP, BKSP, H, E, SPACE]              # on again: fixed
 
 
 def test_autocorrect_knows_dutch_on_a_dutch_phone(server):
@@ -388,3 +389,50 @@ def test_autocorrect_leaves_names_alone_that_look_like_a_word(server):
 def test_english_phone_in_the_netherlands_knows_dutch(server):
     ev, res = scenario(server, "type:@ams:O,O,K,SPACE,W,I,L,SPACE")
     assert BKSP not in downs(ev) and res["typed"] == "ook wil "
+
+
+# ---- suggestion bar: like a phone keyboard ----
+
+def snaps(server, keys, **kw):
+    ev, res = scenario(server, "type:" + keys, **kw)
+    return downs(ev), res["snaps"]
+
+
+def test_bar_shows_what_space_will_do_while_typing(server):
+    _, (s,) = snaps(server, "T,E,H,SNAP")
+    assert s["slots"][:2] == ["“teh”", "the*"]      # your own word, and the fix space applies
+    assert s["quick"] is False                      # suggestions take the place of Copy/Paste/Esc/Enter
+
+
+def test_tap_your_own_word_to_keep_it(server):
+    d, _ = snaps(server, "T,E,H,SLOT=0,T,E,H,SPACE")
+    assert d == [T, E, H, SPACE, T, E, H, SPACE]    # kept, with a space, and remembered
+
+
+def test_tap_a_suggestion_to_finish_the_word(server):
+    _, (s,) = snaps(server, "B,E,C,A,SNAP")
+    assert s["slots"][0] == "because"
+    d, _ = snaps(server, "B,E,C,A,SLOT=0")
+    assert d == [48, 18, 46, 30, 22, 31, 18, SPACE]  # only "use " is typed
+
+
+def test_bar_offers_your_word_back_after_a_fix(server):
+    d, (s,) = snaps(server, "T,E,H,SPACE,SNAP,SLOT=0")
+    assert s["slots"][0] == "“teh”"
+    assert d == [T, E, H, BKSP, BKSP, H, E, SPACE,
+                 BKSP, BKSP, BKSP, E, H, SPACE]       # "the " back to "teh "
+
+
+def test_buttons_come_back_when_you_stop_typing(server):
+    _, (typing, idle) = snaps(server, "T,H,E,SPACE,SNAP,IDLE,SNAP")
+    assert typing["quick"] is False and idle["quick"] is True
+    _, (s,) = snaps(server, "T,H,E,PAD,SNAP")         # touching the touchpad too
+    assert s["quick"] is True
+
+
+@pytest.mark.parametrize("device", ["iPhone SE", "iPhone SE landscape"])
+def test_bar_fits_small_screens(server, device):
+    _, (three, own) = snaps(server, "FULL,T,E,H,SNAP,SPACE,D,E,F,I,N,A,T,E,L,SNAP", device=device)
+    assert three["fits"] and len(three["slots"]) == 3
+    # nothing to suggest: no empty boxes, just your own word
+    assert own["fits"] and own["slots"] == ["“definatel”"]

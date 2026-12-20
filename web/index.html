@@ -84,6 +84,11 @@
   /* the toolbar buttons always share the full width between them */
   #tools button { flex:1 1 0; min-width:0; height:40px; border:0; border-radius:12px; background:var(--key2);
     color:var(--fg); font:inherit; font-size:14px; padding:0; touch-action:manipulation; box-shadow:var(--shadow); }
+  /* suggestions while typing take the place of Copy / Paste / Esc / Enter, like a phone keyboard */
+  #sugg { flex:4 1 0; min-width:0; display:flex; gap:6px; }
+  #sugg[hidden], #sugg button[hidden], #tools.suggest .quick { display:none; }
+  #sugg button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 4px; font-size:15px; }
+  #sugg button.main { color:var(--accent); font-weight:600; }
   #tools button.held { background:var(--accent); color:#fff; }
   #full { flex-grow:.8; display:flex; align-items:center; justify-content:center; }
   #full[hidden] { display:none; }
@@ -138,6 +143,7 @@
   <div id="tools">
     <button id="toggle" aria-label="Show keyboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
     <button id="full" aria-label="Full keyboard" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg></button>
+    <div id="sugg" hidden><button></button><button></button><button></button></div>
     <button id="copy" class="quick">Copy</button>
     <button id="paste" class="quick">Paste</button>
     <button id="esc" class="quick">Esc</button>
@@ -366,7 +372,7 @@ const ac = {
   word: "",                     // the word being typed; null = not sure what's there, leave it
   last: null,                   // the fix just made: Backspace now undoes it
 };
-function acReset(word = "") { ac.word = word; ac.last = null; }
+function acReset(word = "") { ac.word = word; ac.last = null; suggestMode(false); }  // runs after load only
 
 async function acLoad() {
   if (ac.words || ac.loading || !ac.on) return;
@@ -385,7 +391,7 @@ async function acLoad() {
     }
   } catch (e) { /* Steam Machine not reachable: try again next time */ }
   ac.loading = false;
-  if (words.size) ac.words = words;
+  if (words.size) { ac.words = words; ac.sorted = [...words.keys()].sort(); }
 }
 
 // Where each letter sits on the keyboard, to know which keys are neighbours.
@@ -410,6 +416,19 @@ function* slips(w) {
     for (const c of A) yield [a + c + b, false, first];                                         // missing
   }
 }
+// Words one slip away, best first: [[word, score], ...]. Lower score = more likely.
+function acRank(lower) {
+  const seen = new Map();
+  for (const [c, likely, first] of slips(lower)) {
+    const r = ac.words.get(c);
+    if (r === undefined || r > AC_MAX_RANK) continue;
+    const s = (r + 50) * (likely ? 1 : 3) * (first ? 2 : 1);
+    if (!(seen.get(c) <= s)) seen.set(c, s);
+  }
+  return [...seen].sort((a, b) => a[1] - b[1]);
+}
+const cased = (typedWord, w) => typedWord[0] !== typedWord[0].toLowerCase() ? w[0].toUpperCase() + w.slice(1) : w;
+// What space will turn this word into, or null to leave it as typed.
 function acFix(word) {
   const lower = word.toLowerCase();
   if (lower === "i") return "I";
@@ -418,17 +437,102 @@ function acFix(word) {
   let best = CONTRACTIONS[lower] || null;
   if (!best) {
     const own = ac.words.get(lower);
-    let score = own === undefined ? AC_MAX_SCORE : Math.min(AC_MAX_SCORE, own / AC_RARE);
-    for (const [c, likely, first] of slips(lower)) {
-      const r = ac.words.get(c);
-      if (r === undefined || r > AC_MAX_RANK) continue;
-      const s = (r + 50) * (likely ? 1 : 3) * (first ? 2 : 1);
-      if (s < score) { score = s; best = c; }
-    }
+    const limit = own === undefined ? AC_MAX_SCORE : Math.min(AC_MAX_SCORE, own / AC_RARE);
+    const top = acRank(lower)[0];
+    if (top && top[1] < limit) best = top[0];
   }
-  if (!best) return null;
-  return word[0] !== lower[0] ? best[0].toUpperCase() + best.slice(1) : best;
+  return best && cased(word, best);
 }
+// The most common words that start with what's typed so far.
+function acComplete(word, n) {
+  const lower = word.toLowerCase(), list = ac.sorted;
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] < lower) lo = mid + 1; else hi = mid; }
+  const best = [];
+  for (let i = lo; i < list.length && list[i].startsWith(lower); i++) {
+    if (list[i] === lower) continue;
+    best.push(list[i]);
+    if (best.length > n) { best.sort((a, b) => ac.words.get(a) - ac.words.get(b)); best.pop(); }
+  }
+  return best.sort((a, b) => ac.words.get(a) - ac.words.get(b)).map((w) => cased(word, w));
+}
+
+// Change what was just typed from `from` into `to` with the fewest keys: only the part
+// that differs is erased and typed again. The preview shows the whole new word.
+function retype(from, to, cls) {
+  let i = 0;
+  while (i < from.length && i < to.length && from[i] === to[i]) i++;
+  for (let n = from.length - i; n > 0; n--) send({ t: "k", k: "BACKSPACE" });
+  if (to.length > i) send({ t: "txt", s: to.slice(i) });
+  dropTyped(from.length);
+  for (const ch of to) addTyped(ch, ch === " " ? undefined : cls);
+}
+function acLearn(word) {
+  ac.learned.add(word.toLowerCase());
+  localStorage.setItem("acLearned", JSON.stringify([...ac.learned].slice(-500)));
+}
+
+// ---- suggestion bar: while you type, the toolbar shows what space will do ----------
+// [“your word”] [fix that space applies] [another option]   or   three ways to finish the word.
+// Tap your own word to keep it as typed. After a fix, your word stays there to take it back.
+const tools = document.getElementById("tools");
+const sugg = document.getElementById("sugg");
+let suggTimer = null;
+function suggestMode(on) {
+  clearTimeout(suggTimer);
+  tools.classList.toggle("suggest", on);
+  sugg.hidden = !on;
+}
+function acSlots() {
+  const word = ac.word;
+  if (word) {
+    const fix = acFix(word);
+    if (fix && fix !== word) {
+      const other = acRank(word.toLowerCase()).map(([c]) => cased(word, c)).find((c) => c !== fix)
+        || acComplete(word, 1)[0];
+      return [{ text: `“${word}”`, act: "keep" }, { text: fix, act: "use", main: true },
+              other && { text: other, act: "use" }];
+    }
+    const done = acComplete(word, 3).filter((w) => w !== word.toLowerCase());
+    // Nothing to offer: show your word (like a phone does) so the bar isn't blank.
+    return done.length ? done.map((w) => ({ text: w, act: "use" })) : [{ text: `“${word}”`, act: "keep" }];
+  }
+  if (ac.last) return [{ text: `“${ac.last.word}”`, act: "undo" }, { text: ac.last.fixed, main: true }];
+  return [];
+}
+function acRefresh() {
+  if (!ac.on || !ac.words || kbd.hidden) return suggestMode(false);
+  suggestMode(true);
+  const items = acSlots();
+  [...sugg.children].forEach((b, i) => {
+    const it = items[i] || null;
+    b.item = it;
+    b.textContent = it ? it.text : "";
+    b.hidden = !it;                        // no empty boxes
+    b.classList.toggle("main", !!(it && it.main));
+  });
+  // Between words, the usual buttons come back once you stop typing.
+  if (!ac.word) suggTimer = setTimeout(() => suggestMode(false), 2500);
+}
+sugg.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest("button");
+  e.preventDefault();
+  const it = b && b.item;
+  if (!it || !it.act) return;
+  const word = ac.word;
+  if (it.act === "keep") {                 // exactly as typed, then a space
+    send({ t: "k", k: "SPACE" });
+    addTyped(" ");
+    acLearn(word);
+    ac.word = ""; ac.last = null;
+  } else if (it.act === "use") {           // this word instead, then a space
+    retype(word, it.text + " ", "fixed");
+    ac.word = ""; ac.last = { word, fixed: it.text };
+  } else if (it.act === "undo") {          // take the fix back, keep the space
+    acUndo(ac.last, true);
+  }
+  acRefresh();
+});
 
 // Called for each key of the on-screen keyboard before it is sent. Returns true when
 // the key was used up here (Backspace undoing a fix).
@@ -452,10 +556,7 @@ function acKey(d, m) {
     ac.word = "";
     const fixed = ac.on && ac.words && word ? acFix(word) : null;
     if (fixed && fixed !== word) {
-      for (let i = 0; i < word.length; i++) send({ t: "k", k: "BACKSPACE" });
-      send({ t: "txt", s: fixed });
-      dropTyped(word.length);
-      for (const ch of fixed) addTyped(ch, "fixed");
+      retype(word, fixed, "fixed");
       if (d.k !== "ENTER") ac.last = { word, fixed };   // after Enter there's no going back
     }
     return false;
@@ -463,14 +564,11 @@ function acKey(d, m) {
   ac.word = d.k === "TAB" ? "" : null;   // digits, symbols, arrows, Del...: leave that word be
   return false;
 }
-function acUndo({ word, fixed }) {
-  for (let i = 0; i <= fixed.length; i++) send({ t: "k", k: "BACKSPACE" });  // the fix and its space
-  send({ t: "txt", s: word });
-  ac.learned.add(word.toLowerCase());
-  localStorage.setItem("acLearned", JSON.stringify([...ac.learned].slice(-500)));
-  ac.word = word;
-  dropTyped(fixed.length + 1);
-  for (const ch of word) addTyped(ch);
+function acUndo({ word, fixed }, keepSpace = false) {
+  retype(fixed + " ", keepSpace ? word + " " : word);   // the fix and its space -> your word
+  acLearn(word);
+  ac.word = keepSpace ? "" : word;
+  ac.last = null;
 }
 
 // ---- keyboard -------------------------------------------------------------------
@@ -566,6 +664,7 @@ function pressKey(d, pid) {
     ac.on = !ac.on;
     localStorage.setItem("ac", ac.on ? "1" : "0");
     acLoad();
+    if (!ac.on) suggestMode(false);
     return renderKbd();
   }
   if (d.page) { kb.page = d.page; return renderKbd(); }
@@ -585,6 +684,7 @@ function pressKey(d, pid) {
     keyDown(pid, d.k, m);
     showTyped(d, m);
   }
+  acRefresh();
   if (mods.size) { mods.clear(); renderKbd(); }
 }
 kbd.addEventListener("pointerdown", (e) => {

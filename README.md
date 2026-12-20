@@ -127,9 +127,18 @@ the app menu), Del, the arrow keys and **Auto** (autocorrect on/off). A filled c
 
 **Autocorrect** fixes small typos when a word ends (space, Enter or punctuation), like
 *teh* → *the*, *becuase* → *because* or *dont* → *don't*. The fixed word lights up blue in
-the typing preview. Tap **⌫** right after to get your own word back, and that word is left
-alone from then on. It knows English, plus Dutch on a Dutch phone or in the Netherlands
-and Belgium. Turn it off with **Auto** in the full keyboard, for passwords, code or games.
+the typing preview. While you type, a suggestion bar replaces Copy/Paste/Esc/Enter, like
+on a phone keyboard:
+
+- the **blue** word is what space will put in; tap your own word (in quotes) to keep it
+  exactly as typed;
+- the other buttons finish the word for you;
+- right after a fix, tap your own word, or press **⌫**, to get it back. That word is then
+  left alone from then on.
+
+The usual buttons come back when you stop typing or touch the touchpad.
+
+Autocorrect knows English, plus Dutch on a Dutch phone or in the Netherlands and Belgium. Turn it off with **Auto** in the full keyboard, for passwords, code or games.
 It runs on your phone; the Steam Machine only receives the corrected keys.
 
 Works on iPhone and Android, in portrait and landscape. Turn the phone sideways for a wider
