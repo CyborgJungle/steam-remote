@@ -432,6 +432,26 @@ def test_fast_thumbs_still_get_the_fix(server):
     assert screen(ev) == "I don't "
 
 
+def test_where_you_tap_on_a_key_counts(server):
+    # "wae": with the "e" tapped near its bottom-left corner (towards "s"), "was" was meant
+    ev, _ = scenario(server, "type:W,A,E@-0.42/0.42,SPACE")
+    assert screen(ev) == "was "
+    ev, _ = scenario(server, "type:W,A,E,SPACE")             # right in the middle of "e": "we"
+    assert screen(ev) == "we "
+
+
+def test_sloppy_thumbs_still_give_the_right_words(server):
+    ev, _ = scenario(server, "type:H,W,L,L,O,SPACE,T,J,A,N,K,SPACE,Y,I,I,SPACE,I,N,T,E,R,E,S,R,I,N,G,SPACE")
+    assert screen(ev) == "hello thank you interesting "
+
+
+@pytest.mark.parametrize("flags", ["@de:", "@off:"])
+def test_autocorrect_is_on_for_everyone(server, flags):
+    # any phone language, and also if it was switched off with an older version of the app
+    ev, _ = scenario(server, "type:" + flags + "T,E,H,SPACE")
+    assert screen(ev) == "the "
+
+
 def test_real_words_are_never_changed(server):
     ev, _ = scenario(server, "type:T,H,U,S,SPACE,T,I,M,E,R,SPACE,V,O,I,C,E,D,SPACE")
     assert screen(ev) == "thus timer voiced "      # not "this time voice"

@@ -125,9 +125,11 @@ keyboard and slowly fades, so you can check it without looking up at the screen.
 Tap the **circle** next to the arrow for the PC keys: F1–F12, Tab, Alt, ❖ (Super, opens
 the app menu), Del, the arrow keys and **Auto** (autocorrect on/off). A filled circle means the full keyboard is showing. The touchpad keeps working while the keyboard is open.
 
-**Autocorrect** fixes typos by itself when a word ends (space, Enter or punctuation), like
-your phone does: *teh* → *the*, *jst* → *just*, *becuase* → *because*, *dont* → *don't*.
-Real words are left alone. The fixed word lights up blue in the typing preview. Tap **⌫**
+**Autocorrect** is on and fixes typos by itself when a word ends (space, Enter or
+punctuation), like an iPhone does: you don't have to hit every letter exactly. Like a phone
+keyboard it looks at *where* on a key you tapped: a tap on the edge of "e", towards "s", may
+well have been meant for "s". So *hwllo* → *hello*, *tjank yii* → *thank you*,
+*jst* → *just*, *becuase* → *because*, *dont* → *don't*. Real words and names are left alone. The fixed word lights up blue in the typing preview. Tap **⌫**
 right after to get your own word back, and that word is left alone from then on.
 
 Autocorrect knows English, plus Dutch on a Dutch phone or in the Netherlands and Belgium. Turn it off with **Auto** in the full keyboard, for passwords, code or games.

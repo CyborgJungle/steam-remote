@@ -5,10 +5,13 @@ const { chromium, devices } = require('playwright');
 (async () => {
   const [url, scenario, deviceName = 'Pixel 7'] = process.argv.slice(2);
   const browser = await chromium.launch();
-  const locale = scenario.includes(':@nl') ? 'nl-NL' : 'en-US';
+  // ':@nl' = a Dutch phone, ':@de' = a German one (no word list for it).
+  const locale = scenario.includes(':@nl') ? 'nl-NL' : scenario.includes(':@de') ? 'de-DE' : 'en-US';
   // ':@ams' = an English phone in the Netherlands.
   const timezoneId = scenario.includes(':@ams') ? 'Europe/Amsterdam' : undefined;
   const ctx = await browser.newContext({ ...devices[deviceName], locale, ...(timezoneId ? { timezoneId } : {}) });
+  // ':@off' = autocorrect was switched off with an older version of the app
+  if (scenario.includes(':@off')) await ctx.addInitScript(() => localStorage.setItem('ac', '0'));
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   page.on('pageerror', (e) => { console.error('PAGEERROR', e.message); process.exitCode = 3; });
@@ -247,7 +250,8 @@ const { chromium, devices } = require('playwright');
   } else if (scenario.startsWith('type:')) {
     // type[:@nl]:KEY,KEY,...  Keys by data-key; PAGE=x, AUTO (autocorrect switch), FULL, WAIT,
     // PAD (tap the touchpad), SNAP (record the toolbar). A+B = fast thumbs: B is pressed while
-    // the finger is still on A, then both lift.
+    // the finger is still on A, then both lift. A@x/y = tap A off centre (x, y: share of the key's
+    // width / height, from the middle; -0.4/0.4 = towards the bottom left corner).
     const keys = scenario.split(':').pop().split(',');
     await page.locator('#toggle').tap(); await page.waitForTimeout(150);
     await page.waitForFunction(() => !ac.on || ac.words, null, { timeout: 5000 });
@@ -260,6 +264,13 @@ const { chromium, devices } = require('playwright');
     for (const k of keys) {
       if (k === 'SNAP') { snaps.push(await snap()); continue; }
       if (k === 'PAD') { await page.touchscreen.tap(60, 120); await page.waitForTimeout(400); continue; }
+      if (k.includes('@')) {
+        const [key, off] = k.split('@'), [ox, oy] = off.split('/').map(Number);
+        const b = await page.locator(`#kbd [data-key="${key}"]`).boundingBox();
+        await page.touchscreen.tap(b.x + b.width * (0.5 + ox), b.y + b.height * (0.5 + oy));
+        await page.waitForTimeout(30);
+        continue;
+      }
       if (k.includes('+')) {
         const [a, b] = await Promise.all(k.split('+').map(centre));
         await touch('touchStart', [{ ...a, id: 0 }]); await page.waitForTimeout(40);

@@ -174,6 +174,7 @@ function notConnected() {
   }, 1500);
 }
 function connected() {
+  acLoad();
   clearTimeout(noticeTimer); noticeTimer = null;
   statusBox.hidden = true;
   document.body.classList.remove("offline");
@@ -348,12 +349,15 @@ const phoneLangs = langTags.map((l) => l.slice(0, 2).toLowerCase());
 const inNlBe = langTags.some((l) => /-(NL|BE)$/i.test(l)) ||
   /^Europe\/(Amsterdam|Brussels)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
 const AC_LANGS = ["en", ...(phoneLangs.includes("nl") || inNlBe ? ["nl"] : [])];
-const AC_DEFAULT = ["en", "nl"].includes(phoneLangs[0]);  // on if we have the phone's language
-const AC_MAX_RANK = 20000;   // only correct into reasonably common words
-const AC_MAX_SCORE = 4000;   // ...and only for a likely slip (lower = more common, more likely)
-const AC_RARE_FROM = 20000;  // real words more common than this are never changed
-const AC_RARE = 50;          // a rarer one (the lists hold some misspellings, like "realy")
-                             // only into a word at least this many times more common
+// How sure a word must be before it is changed. Costs are "surprise" (−log of how likely):
+// a tap far from a key, a letter too many or missing, a rare word all cost more.
+const AC_MAX_RANK = 25000;   // only correct into words among the 25,000 most common
+const AC_REAL = 5;           // a real word you typed is this much more likely to be meant...
+const AC_RARE_FROM = 20000;  // ...unless it's this rare (the lists hold some misspellings,
+const AC_REAL_RARE = 1.5;    //  like "realy"): then only a little
+const AC_UNKNOWN = 12.5;     // a word not in the lists at all (+ a bit per letter)
+const AC_NAME = 2.5;         // an unknown word with a capital is probably a name (Elden): keep it more
+const AC_MARGIN = 0.5;       // a fix must beat what you typed by at least this much
 const CONTRACTIONS = Object.fromEntries(("dont:don't cant:can't wont:won't im:I'm ive:I've " +
   "youre:you're youve:you've youll:you'll thats:that's whats:what's wheres:where's " +
   "theres:there's heres:here's hes:he's shes:she's whos:who's isnt:isn't arent:aren't " +
@@ -361,13 +365,14 @@ const CONTRACTIONS = Object.fromEntries(("dont:don't cant:can't wont:won't im:I'
   "hadnt:hadn't wouldnt:wouldn't couldnt:couldn't shouldnt:shouldn't theyre:they're " +
   "theyve:they've theyll:they'll itll:it'll aint:ain't yall:y'all").split(" ").map((p) => p.split(":")));
 const ac = {
-  on: localStorage.getItem("ac") === null ? AC_DEFAULT : localStorage.getItem("ac") === "1",
+  on: localStorage.getItem("autocorrect") !== "0",   // on unless you turned it off
   words: null, loading: false,  // word -> rank (0 = most common)
   learned: new Set(JSON.parse(localStorage.getItem("acLearned") || "[]")),
   word: "",                     // the word being typed; null = not sure what's there, leave it
+  taps: [],                     // where on the keyboard each of its letters was tapped
   last: null,                   // the fix just made: Backspace now undoes it
 };
-function acReset(word = "") { ac.word = word; ac.last = null; }
+function acReset(word = "") { ac.word = word; ac.taps = []; ac.last = null; }
 
 async function acLoad() {
   if (ac.words || ac.loading || !ac.on) return;
@@ -386,10 +391,16 @@ async function acLoad() {
     }
   } catch (e) { /* Steam Machine not reachable: try again next time */ }
   ac.loading = false;
-  if (words.size) ac.words = words;
+  if (!words.size) return;
+  // Every start of a word we'd correct into: a guess that starts like no word is dropped early.
+  const starts = new Set();
+  for (const [w, r] of words) if (r <= AC_MAX_RANK) for (let i = 1; i <= w.length; i++) starts.add(w.slice(0, i));
+  ac.starts = starts;
+  ac.words = words;
 }
 
-// Where each letter sits on the keyboard, to know which keys are neighbours.
+// Where each letter sits on the keyboard, in key widths. Like a phone keyboard, a tap is
+// not just "the key it hit": a tap near the edge of a key could well be meant for the next one.
 const KEY_POS = {};
 ["qwertyuiop", "asdfghjkl", "zxcvbnm"].forEach((row, r) =>
   [...row].forEach((c, i) => { KEY_POS[c] = [r, i + [0, 0.5, 1.5][r]]; }));
@@ -397,72 +408,87 @@ function near(a, b) {
   const p = KEY_POS[a], q = KEY_POS[b];
   return !!p && !!q && a !== b && Math.abs(p[0] - q[0]) <= 1 && Math.abs(p[1] - q[1]) <= 1;
 }
-// Every word one slip away from w: [word, how likely (1 = very), changes the first letter?]
-function* slips(w) {
-  const A = "abcdefghijklmnopqrstuvwxyz";
+const SPREAD = 0.5;          // how far taps stray from where they're aimed, in key widths
+// The cost of a tap t = [row, column, row height in key widths] when key c was meant.
+function tapCost(t, c) {
+  const p = KEY_POS[c];
+  if (!p) return 20;
+  const dy = (t[0] - p[0]) * (t[2] || 1.3), dx = t[1] - p[1];
+  return (dx * dx + dy * dy) / (2 * SPREAD * SPREAD);
+}
+const VOWELS = "aeiou";
+const A_Z = "abcdefghijklmnopqrstuvwxyz";
+// Every word one slip away from w, costing at most `budget`: [word, cost, its taps].
+// t: the taps of w's letters (missing = dead centre). Slips: a tap meant for another key,
+// a letter too many, two letters swapped, a letter missing. Changing the first letter costs more.
+function slips(w, t, budget, keepTaps, out) {
+  const tap = (i) => t[i] || KEY_POS[w[i]] || [1, 4.5], starts = ac.starts;
   for (let i = 0; i <= w.length; i++) {
-    const a = w.slice(0, i), b = w.slice(i), x = b[0], first = i === 0;
-    const prev = a.slice(-1);
+    const a = w.slice(0, i), b = w.slice(i), x = b[0], prev = a.slice(-1), first = i === 0 ? 1 : 0;
+    if (i && !starts.has(a)) break;          // no word starts like this: no slip further on helps
     if (x) {
       const next = b[1] || "";
-      // a letter too many: brushed a neighbouring key, or a key hit twice
-      yield [a + b.slice(1), x === prev || x === next || near(x, prev) || near(x, next) ? 1 : 3, first];
-      if (next) yield [a + next + x + b.slice(2), 1, first];                                    // swapped
-      for (const c of A) if (c !== x) yield [a + c + b.slice(1), near(x, c) ? 1 : 4, first];    // wrong key
+      let cost = (x === prev || x === next || near(x, prev) || near(x, next) ? 2.5 : 4) + first;
+      if (cost <= budget) out.push([a + b.slice(1), cost, keepTaps && [...t.slice(0, i), ...t.slice(i + 1)]]);
+      cost = 2.5 + first;
+      if (next && next !== x && cost <= budget && starts.has(a + next))
+        out.push([a + next + x + b.slice(2), cost, keepTaps && [...t.slice(0, i), t[i + 1], t[i], ...t.slice(i + 2)]]);
+      const ti = tap(i), own = tapCost(ti, x);
+      for (const c of A_Z) {
+        if (c === x || !starts.has(a + c)) continue;
+        cost = tapCost(ti, c) - own;
+        if (VOWELS.includes(c) && VOWELS.includes(x)) cost = Math.min(cost, 4);   // spelling: definately
+        cost += first;
+        if (cost <= budget) out.push([a + c + b.slice(1), cost, keepTaps && t]);
+      }
     }
-    // a letter missing: a doubled letter typed once is the most common, any other tap can be missed too
-    for (const c of A) yield [a + c + b, c === prev || c === x ? 1 : 1.5, first];
-  }
-}
-const AC_TWO_MIN = 5;          // two slips in one word: only for words this long or longer...
-const AC_TWO_RANK = 8000;      // ...and only into common words
-// Words one slip away (or two, with `two`), best first: [[word, score], ...]. Lower = more likely.
-function acRank(lower, two = false) {
-  const seen = new Map();
-  for (const [c1, w1, first1] of slips(lower)) {
-    const weight = w1 * (first1 ? 2 : 1);
-    if (!two) {
-      const r = ac.words.get(c1);
-      if (r === undefined || r > AC_MAX_RANK) continue;
-      const s = (r + 50) * weight;
-      if (!(seen.get(c1) <= s)) seen.set(c1, s);
-      continue;
-    }
-    if (weight > 1) continue;                      // two slips: the first one a very likely one
-    for (const [c, w2, first] of slips(c1)) {
-      if (w2 > 1.5 || first || c.length < 3) continue;
-      const r = ac.words.get(c);
-      if (r === undefined || r > AC_TWO_RANK) continue;
-      const s = (r + 50) * weight * w2 * 6;
-      if (!(seen.get(c) <= s)) seen.set(c, s);
+    for (const c of A_Z) {
+      const cost = (c === prev || c === x ? 1.5 : 3) + first;   // a doubled letter typed once is common
+      if (cost <= budget && starts.has(a + c)) out.push([a + c + b, cost, keepTaps && [...t.slice(0, i), null, ...t.slice(i)]]);
     }
   }
-  return [...seen].sort((a, b) => a[1] - b[1]);
+  return out;
 }
+const rankCost = (r) => Math.log(r + 50);    // common words are cheap, rare ones expensive
 const cased = (typedWord, w) => typedWord[0] !== typedWord[0].toLowerCase() ? w[0].toUpperCase() + w.slice(1) : w;
 // Only an ending added or taken away (voice / voiced, three / threes): both are real words.
 const sameStem = (a, b) => {
   const [s, l] = a.length < b.length ? [a, b] : [b, a];
   return l.startsWith(s) && !(l.length === s.length + 1 && l.slice(-1) === s.slice(-1));  // untill -> until is a typo
 };
-// What space will turn this word into, or null to leave it as typed.
-function acFix(word) {
+// The word most likely meant by these taps, or null to leave what was typed.
+function acBest(lower, taps, keepFirst) {
+  const own = ac.words.get(lower);
+  const stay = own === undefined ? AC_UNKNOWN + 0.25 * lower.length - (keepFirst ? AC_NAME : 0)
+    : rankCost(own) - (own < AC_RARE_FROM ? AC_REAL : AC_REAL_RARE);
+  let best = null, bestCost = stay - AC_MARGIN;
+  const consider = (c, cost) => {
+    const r = ac.words.get(c);
+    if (r === undefined || r > AC_MAX_RANK || (keepFirst && c[0] !== lower[0])) return;
+    cost += rankCost(r);
+    if (cost < bestCost && (own === undefined || !sameStem(c, lower))) { best = c; bestCost = cost; }
+  };
+  const floor = rankCost(0);                 // the cheapest any word can be
+  const two = lower.length >= 3 && !keepFirst;   // two slips: not in the shortest words or names
+  const ones = slips(lower, taps, bestCost - floor, two, []);
+  for (const [c, cost] of ones) consider(c, cost);
+  if (two) {
+    for (const [c1, cost1, t1] of ones) {
+      const budget = bestCost - floor - cost1;
+      if (budget < 1.5) continue;            // can't beat what we have
+      for (const [c, cost2] of slips(c1, t1, budget, false, [])) if (c !== lower) consider(c, cost1 + cost2);
+    }
+  }
+  return best;
+}
+// What the word becomes when it ends, or null to leave it as typed.
+function acFix(word, taps = []) {
   const lower = word.toLowerCase();
   if (lower === "i") return "I";
-  if (word.length < 3 || word.length > 24 || ac.learned.has(lower)) return null;
+  if (word.length < 2 || word.length > 24 || ac.learned.has(lower)) return null;
   if (word.slice(1) !== lower.slice(1)) return null;     // CAPS or MiXeD: typed on purpose
-  let best = CONTRACTIONS[lower] || null;
-  if (!best) {
-    const own = ac.words.get(lower);
-    // A real word stays, unless it's so rare it is probably a typo itself (the word lists
-    // come from subtitles and hold some, like "realy") and a far more common word is a slip away.
-    if (own !== undefined && own < AC_RARE_FROM) return null;
-    const limit = own === undefined ? AC_MAX_SCORE : Math.min(AC_MAX_SCORE, own / AC_RARE);
-    const pick = (list) => list.find(([c]) => own === undefined || !sameStem(c, lower));
-    let top = pick(acRank(lower));
-    if (!(top && top[1] < limit) && own === undefined && lower.length >= AC_TWO_MIN) top = pick(acRank(lower, true));
-    if (top && top[1] < limit) best = top[0];
-  }
+  // Starts with a capital: maybe a name (Elden, Steam): its first letter stays.
+  const best = CONTRACTIONS[lower] || acBest(lower, taps, word[0] !== lower[0]);
   return best && cased(word, best);
 }
 
@@ -484,7 +510,7 @@ function acLearn(word) {
 
 // Called for each key of the on-screen keyboard before it is sent. Returns true when
 // the key was used up here (Backspace undoing a fix).
-function acKey(d, m) {
+function acKey(d, m, tap) {
   const last = ac.last;
   ac.last = null;
   if (m.some((k) => k !== "SHIFT")) { ac.word = null; return false; }      // a shortcut
@@ -493,16 +519,17 @@ function acKey(d, m) {
   if (d.k === "BACKSPACE") {
     if (last) { acUndo(last); return true; }
     ac.word = ac.word ? ac.word.slice(0, -1) : null;   // past the word's start: unknown text
+    ac.taps.pop();
     return false;
   }
   if (d.letter) {
-    if (ac.word !== null) ac.word += m.includes("SHIFT") ? d.l.toUpperCase() : d.l;
+    if (ac.word !== null) { ac.word += m.includes("SHIFT") ? d.l.toUpperCase() : d.l; ac.taps.push(tap); }
     return false;
   }
   if (d.k === "SPACE" || d.k === "ENTER" || ("shift" in d && ".,?!:;".includes(d.l))) {
-    const word = ac.word;
-    ac.word = "";
-    const fixed = ac.on && ac.words && word ? acFix(word) : null;
+    const word = ac.word, taps = ac.taps;
+    ac.word = ""; ac.taps = [];
+    const fixed = ac.on && ac.words && word ? acFix(word, taps) : null;
     if (fixed && fixed !== word) {
       retype(word, fixed, "fixed");
       if (d.k !== "ENTER") ac.last = { word, fixed };   // after Enter there's no going back
@@ -510,12 +537,14 @@ function acKey(d, m) {
     return false;
   }
   ac.word = d.k === "TAB" ? "" : null;   // digits, symbols, arrows, Del...: leave that word be
+  ac.taps = [];
   return false;
 }
 function acUndo({ word, fixed }, keepSpace = false) {
   retype(fixed + " ", keepSpace ? word + " " : word);   // the fix and its space -> your word
   acLearn(word);
   ac.word = keepSpace ? "" : word;
+  ac.taps = [];
   ac.last = null;
 }
 
@@ -607,10 +636,10 @@ function renderKbd() {
   });
 }
 
-function pressKey(d, pid) {
+function pressKey(d, pid, tap) {
   if (d.toggle) {
     ac.on = !ac.on;
-    localStorage.setItem("ac", ac.on ? "1" : "0");
+    localStorage.setItem("autocorrect", ac.on ? "1" : "0");
     acLoad();
     return renderKbd();
   }
@@ -627,7 +656,7 @@ function pressKey(d, pid) {
   if (d.mod) { if (mods.has(d.k)) mods.delete(d.k); else mods.add(d.k); return renderKbd(); }
   const shift = d.shift || (d.letter && kb.caps);
   const m = MOD_ORDER.filter((k) => mods.has(k) || (k === "SHIFT" && shift));
-  if (!acKey(d, m)) {
+  if (!acKey(d, m, tap)) {
     keyDown(pid, d.k, m);
     showTyped(d, m);
   }
@@ -637,8 +666,17 @@ kbd.addEventListener("pointerdown", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   e.preventDefault();
-  pressKey(b.def, e.pointerId);
+  pressKey(b.def, e.pointerId, b.def.letter ? tapAt(b, e) : null);
 });
+// Where a letter key was tapped, in key widths: [row, column, row height]. A tap on the
+// right edge of "e" lands near "r", which helps guess what was meant.
+function tapAt(b, e) {
+  const p = KEY_POS[b.def.l], r = b.getBoundingClientRect();
+  const row = b.parentElement, gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+  const pitchX = r.width + gap, pitchY = row.getBoundingClientRect().height + (parseFloat(getComputedStyle(kbd).rowGap) || 0);
+  if (!p || !(pitchX > 0) || !(e.clientX || e.clientY)) return null;
+  return [p[0] + (e.clientY - r.top - r.height / 2) / pitchY, p[1] + (e.clientX - r.left - r.width / 2) / pitchX, pitchY / pitchX];
+}
 
 // Keys go down when touched and up when the finger lifts, so a key can be held (the
 // Steam Machine repeats it) and several can be down at once. Tracked per finger, not
